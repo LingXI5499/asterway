@@ -5,7 +5,7 @@
 from typing import Any
 
 # 从 sqlalchemy 引入 选择（Select）、func、选择（select）。
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, case, func, select
 
 # 从 sqlalchemy.ext.asyncio 引入 单次异步数据库会话（AsyncSession）。
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -205,14 +205,21 @@ async def embedded_chunks(
     return list(rows)
 
 
-# 异步函数 keyword_chunks：调用 keyword_chunks 完成keyword文档片段列表处理；接收 当前会话（session）、用户编号（user_id）、terms、上限（limit）。
+# 异步函数 keyword_chunks：中文二元词 + 英文词按命中数量加权排序，替代逐词 AND 过滤。
 async def keyword_chunks(session: AsyncSession, user_id: int, terms: list[str], limit: int, knowledge_base_ids: list[int]) -> list[KnowledgeChunk]:
-    if not knowledge_base_ids:
+    if not knowledge_base_ids or not terms:
         return []
     query = select(KnowledgeChunk).join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id).where(KnowledgeChunk.user_id == user_id, KnowledgeDocument.user_id == user_id, KnowledgeDocument.knowledge_base_id.in_(knowledge_base_ids), KnowledgeDocument.deleted_at.is_(None), KnowledgeDocument.status == 'READY', KnowledgeChunk.revision_id == KnowledgeDocument.current_revision_id)
+    score = None
+    hits = None
     for term in terms:
-        query = query.where(KnowledgeChunk.content.ilike(f'%{term}%'))
-    rows = await session.scalars(query.order_by(KnowledgeChunk.id.desc()).limit(limit))
+        escaped = term.replace('\\', '\\\\').replace('%', '\\%').replace('_', '\\_')
+        hit = KnowledgeChunk.content.ilike(f'%{escaped}%', escape='\\')
+        score = case((hit, min(len(term), 4)), else_=0) if score is None else score + case((hit, min(len(term), 4)), else_=0)
+        hits = case((hit, 1), else_=0) if hits is None else hits + case((hit, 1), else_=0)
+    min_hits = 2 if len(terms) >= 2 else 1
+    query = query.where(hits >= min_hits).order_by(score.desc(), KnowledgeChunk.id.desc()).limit(limit)
+    rows = await session.scalars(query)
     return list(rows)
 
 

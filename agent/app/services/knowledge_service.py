@@ -889,6 +889,36 @@ async def process_memory_embedding(db: Database, task: BackgroundTask) -> None:
             existing.updated_at = await database_time(session, existing)
 
 
+# 中文连续片段与英文词；先在疑问/功能词处切段，再对长段补二元词。
+_CJK_RUN = re.compile(r'[\u4e00-\u9fff]+')
+_WORD_RUN = re.compile(r'[A-Za-z0-9_]{2,}')
+_TERM_SPLITTERS = ('用什么', '什么', '怎么', '如何', '哪些', '哪个', '是否', '可以', '需要', '我的', '我们', '请问', '帮我')
+_TERM_STOPWORDS = {'什么', '怎么', '如何', '哪些', '哪个', '是否', '可以', '需要', '现在', '我的', '我们'}
+
+
+def keyword_terms(query: str, *, limit: int = 10) -> list[str]:
+    """把查询拆成中文短语/二元词与英文词，按信息量从高到低返回。"""
+    terms: list[str] = []
+    for run in _CJK_RUN.findall(query or ''):
+        cleaned = run
+        for word in _TERM_SPLITTERS:
+            cleaned = cleaned.replace(word, ' ')
+        for segment in cleaned.split():
+            segment = segment.lstrip('的了是')
+            if len(segment) < 2:
+                continue
+            terms.append(segment)
+            if len(segment) > 2:
+                terms.extend(segment[index:index + 2] for index in range(len(segment) - 1))
+    terms.extend(word.lower() for word in _WORD_RUN.findall(query or ''))
+    result: list[str] = []
+    for term in terms:
+        if len(term) < 2 or term in _TERM_STOPWORDS or term in result:
+            continue
+        result.append(term)
+    return result[:limit]
+
+
 # 异步函数 search_chunks_ranked：向量优先、关键词降级，并返回“向量阶段是否失败”供上层区分降级与无匹配。
 async def search_chunks_ranked(db: Database, user_id: int, query: str, limit: int, knowledge_base_ids: list[int] | None = None) -> tuple[list[tuple[KnowledgeChunk, float]], bool]:
     if not knowledge_base_ids:
@@ -908,7 +938,7 @@ async def search_chunks_ranked(db: Database, user_id: int, query: str, limit: in
         # 向量服务或向量查询失败时仍允许关键词降级；关键字查询失败由调用方按 ERROR 处理。
         vector_failed = True
         logger.warning('knowledge_vector_fallback user=%s', user_id)
-    terms = [term for term in re.split('[\\s，。、,.;；:：!?！？]+', query) if len(term) >= 2][:6]
+    terms = keyword_terms(query)
     if not terms:
         return [], vector_failed
     async with db.session() as session:
