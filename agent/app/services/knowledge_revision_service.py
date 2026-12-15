@@ -38,7 +38,13 @@ from app.services import knowledge_base_service as bases
 from app.services import knowledge_formats as formats
 
 # 从 app.services.knowledge_service 引入 ALLOWEDTYPES（_ALLOWED_TYPES）、clean名称（_clean_name）、存储根（_storage_root）。
-from app.services.knowledge_service import _clean_name, _storage_root
+from app.services.knowledge_service import (
+    _activate_file,
+    _clean_name,
+    _discard_file,
+    _stage_bytes,
+    _storage_root,
+)
 
 
 # 函数 revision_vo：调用 revision_vo 完成修订版本处理；接收 当前记录（row）。
@@ -79,38 +85,50 @@ async def replace(db: Database, user_id: int, document_id: int, *, version: int,
     name = _clean_name(file_name, limit=255)
     mime = formats.validate_file(name, mime_type, data)
     checksum = hashlib.sha256(data).hexdigest()
-    async with db.session() as session:
-        await bases.lock_user(session, user_id)
-        doc = await documents.find_document(session, user_id, document_id, for_update=True)
-        if doc is None:
-            raise AgentError(404, 'KNOWLEDGE_NOT_FOUND', '文档不存在或已删除')
-        await bases.enrich_documents(session, [doc])
-        if doc.version != version:
-            raise AgentError(409, 'KNOWLEDGE_VERSION_CONFLICT', '文档已更新，请刷新后重试')
-        if doc.checksum == checksum:
+    target = None
+    temp = None
+    replaced = False
+    try:
+        async with db.session() as session:
+            await bases.lock_user(session, user_id)
+            doc = await documents.find_document(session, user_id, document_id, for_update=True)
+            if doc is None:
+                raise AgentError(404, 'KNOWLEDGE_NOT_FOUND', '文档不存在或已删除')
+            await bases.enrich_documents(session, [doc])
+            if doc.version != version:
+                raise AgentError(409, 'KNOWLEDGE_VERSION_CONFLICT', '文档已更新，请刷新后重试')
+            if doc.checksum == checksum:
+                return doc
+            duplicate = await documents.find_by_checksum(session, user_id, checksum, doc.knowledge_base_id)
+            if duplicate is not None and duplicate.id != document_id:
+                raise AgentError(409, 'KNOWLEDGE_DUPLICATE', '此文件已经存在于另一篇文档')
+            for kind in ('DOCUMENT_PARSE', 'DOCUMENT_EMBEDDING'):
+                await tasks.cancel_for_ref(session, kind=kind, ref_type='KNOWLEDGE_DOCUMENT', ref_id=doc.id)
+            number = int(await session.scalar(select(func.max(KnowledgeRevision.revision_no)).where(KnowledgeRevision.document_id == document_id)) or 0) + 1
+            key = f'{user_id}/{uuid4().hex}{Path(name).suffix.lower()}'
+            target = _storage_root() / key
+            temp = _stage_bytes(target, data)
+            row = KnowledgeRevision(user_id=user_id, document_id=doc.id, revision_no=number, file_name=name, mime_type=mime, size_bytes=len(data), checksum=checksum, storage_key=key, status='UPLOADED', index_status='PENDING', chunk_count=0)
+            session.add(row)
+            await session.flush()
+            doc.current_revision_id = row.id
+            (doc.file_name, doc.mime_type, doc.size_bytes) = (name, mime, len(data))
+            (doc.checksum, doc.storage_key) = (checksum, key)
+            (doc.status, doc.chunk_count, doc.error_message) = ('UPLOADED', 0, None)
+            doc.updated_at = await database_time(session, doc)
+            doc.version += 1
+            _activate_file(temp, target)
+            temp = None
+            replaced = True
+            await tasks.enqueue(session, user_id=user_id, kind='DOCUMENT_PARSE', ref_type='KNOWLEDGE_DOCUMENT', ref_id=doc.id)
+            doc.index_status = "PENDING"
             return doc
-        duplicate = await documents.find_by_checksum(session, user_id, checksum, doc.knowledge_base_id)
-        if duplicate is not None and duplicate.id != document_id:
-            raise AgentError(409, 'KNOWLEDGE_DUPLICATE', '此文件已经存在于另一篇文档')
-        for kind in ('DOCUMENT_PARSE', 'DOCUMENT_EMBEDDING'):
-            await tasks.cancel_for_ref(session, kind=kind, ref_type='KNOWLEDGE_DOCUMENT', ref_id=doc.id)
-        number = int(await session.scalar(select(func.max(KnowledgeRevision.revision_no)).where(KnowledgeRevision.document_id == document_id)) or 0) + 1
-        key = f'{user_id}/{uuid4().hex}{Path(name).suffix.lower()}'
-        target = _storage_root() / key
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
-        row = KnowledgeRevision(user_id=user_id, document_id=doc.id, revision_no=number, file_name=name, mime_type=mime, size_bytes=len(data), checksum=checksum, storage_key=key, status='UPLOADED', index_status='PENDING', chunk_count=0)
-        session.add(row)
-        await session.flush()
-        doc.current_revision_id = row.id
-        (doc.file_name, doc.mime_type, doc.size_bytes) = (name, mime, len(data))
-        (doc.checksum, doc.storage_key) = (checksum, key)
-        (doc.status, doc.chunk_count, doc.error_message) = ('UPLOADED', 0, None)
-        doc.updated_at = await database_time(session, doc)
-        doc.version += 1
-        await tasks.enqueue(session, user_id=user_id, kind='DOCUMENT_PARSE', ref_type='KNOWLEDGE_DOCUMENT', ref_id=doc.id)
-        doc.index_status = "PENDING"
-        return doc
+    except BaseException:
+        # 提交失败时回滚本次写入：清理临时文件，并删除已替换到正式路径的新文件。
+        _discard_file(temp)
+        if replaced:
+            _discard_file(target)
+        raise
 
 
 # 异步函数 retry：调用 retry 完成重试处理；接收 Agent 数据库访问器（db）、用户编号（user_id）、知识文档编号（document_id）、版本号（version）。

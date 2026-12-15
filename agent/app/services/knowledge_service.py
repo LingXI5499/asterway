@@ -10,6 +10,9 @@ import hashlib
 # 引入 logging，供下面调用其功能。
 import logging
 
+# 引入 os，供原子替换文件使用。
+import os
+
 # 引入 re，供下面调用其功能。
 import re
 
@@ -89,6 +92,30 @@ def _storage_root() -> Path:
     return root
 
 
+def _stage_bytes(target: Path, data: bytes) -> Path:
+    """先写同目录临时文件并落盘，避免进程中断留下半截正式文件。"""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temp = target.with_name(f".{target.name}.{uuid4().hex}.part")
+    try:
+        with temp.open("wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        temp.unlink(missing_ok=True)
+        raise
+    return temp
+
+
+def _activate_file(temp: Path, target: Path) -> None:
+    os.replace(temp, target)
+
+
+def _discard_file(path: Path | None) -> None:
+    if path is not None:
+        path.unlink(missing_ok=True)
+
+
 # 函数 _clean_name：调用 _clean_name 完成clean名称处理；接收 值（value）、上限（limit）。
 def _clean_name(value: str, *, limit: int) -> str:
     # 把执行“去掉文字两端的空白”得到的结果保存到 名称（name）。
@@ -148,6 +175,7 @@ async def upload(db: Database, user_id: int, *, file_name: str, mime_type: str, 
     mime = formats.validate_file(clean_name, mime_type, data)
     checksum = hashlib.sha256(data).hexdigest()
     target = None
+    temp = None
     try:
         async with db.session() as session:
             await bases.lock_user(session, user_id)
@@ -158,8 +186,7 @@ async def upload(db: Database, user_id: int, *, file_name: str, mime_type: str, 
                 return existing, False
             storage_key = f"{user_id}/{uuid4().hex}{Path(clean_name).suffix.lower()}"
             target = _storage_root() / storage_key
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_bytes(data)
+            temp = _stage_bytes(target, data)
             row = await repo.create_document(session, user_id=user_id, knowledge_base_id=base.id,
                 title=_clean_name((title or clean_name).strip() or clean_name, limit=200), file_name=clean_name,
                 mime_type=mime, size_bytes=len(data), checksum=checksum, storage_key=storage_key, status="UPLOADED")
@@ -169,12 +196,15 @@ async def upload(db: Database, user_id: int, *, file_name: str, mime_type: str, 
             session.add(revision)
             await session.flush()
             row.current_revision_id = revision.id
+            _activate_file(temp, target)
+            temp = None
             await task_repo.enqueue(session, user_id=user_id, kind="DOCUMENT_PARSE", ref_type="KNOWLEDGE_DOCUMENT", ref_id=row.id)
             await session.flush()
             await bases.enrich_documents(session, [row])
             return row, True
     except BaseException:
-        # 事务未提交时清理本次生成的孤立文件，不处理任何已有文件。
+        # 事务未提交时清理本次生成的临时文件与孤立文件，不处理任何已有文件。
+        _discard_file(temp)
         if target is not None and target.resolve().is_relative_to(_storage_root().resolve()):
             target.unlink(missing_ok=True)
         raise
