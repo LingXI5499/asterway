@@ -9,6 +9,10 @@ import math
 # 引入 时间与耗时工具库（time），供下面调用其功能。
 import time
 
+# 引入上下文变量与上下文管理器，用于请求级查询向量复用。
+from contextlib import contextmanager
+from contextvars import ContextVar
+
 # 从 typing 引入 Any。
 from typing import Any
 
@@ -50,6 +54,41 @@ async def close_embedding_client() -> None:
         if _client is not None:
             await _client.aclose()
             _client = None
+
+
+# 单轮请求内的查询向量缓存：键为（向量 profile, 原文），失败结果也缓存，避免重复请求。
+_QUERY_CACHE: ContextVar[dict[tuple[str, str], list[float] | AgentError] | None] = ContextVar('embedding_query_cache', default=None)
+
+
+@contextmanager
+def embedding_request_scope():
+    """在组装一轮上下文时开启缓存；离开作用域自动失效，不跨请求复用。"""
+    token = _QUERY_CACHE.set({})
+    try:
+        yield
+    finally:
+        _QUERY_CACHE.reset(token)
+
+
+async def embed_query(text: str) -> list[float]:
+    """同一请求、同一 profile、同一原文只生成一次查询向量。"""
+    settings = get_settings()
+    key = (f'{settings.embedding_model}:{settings.embedding_dimension}', text)
+    cache = _QUERY_CACHE.get()
+    if cache is not None and key in cache:
+        cached = cache[key]
+        if isinstance(cached, AgentError):
+            raise cached
+        return cached
+    try:
+        vector = (await embed_texts([text]))[0]
+    except AgentError as error:
+        if cache is not None:
+            cache[key] = error
+        raise
+    if cache is not None:
+        cache[key] = vector
+    return vector
 
 
 # 函数 _endpoint：调用 _endpoint 完成endpoint处理；接收 基础（base）。

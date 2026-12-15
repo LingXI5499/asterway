@@ -56,7 +56,7 @@ from app.services import knowledge_base_service as bases
 from app.services import knowledge_formats as formats
 
 # 从 app.services.embedding_service 引入 embedtexts（embed_texts）。
-from app.services.embedding_service import embed_texts
+from app.services.embedding_service import embed_query, embed_texts
 
 # 把执行“读取 日志记录器（Logger） 的值”得到的结果保存到 日志记录器（logger）。
 logger = logging.getLogger(__name__)
@@ -927,7 +927,7 @@ async def search_chunks_ranked(db: Database, user_id: int, query: str, limit: in
     settings = get_settings()
     vector_failed = False
     try:
-        vector = (await embed_texts([query]))[0]
+        vector = await embed_query(query)
         async with db.session() as session:
             distance = KnowledgeChunk.vector_value.cosine_distance(vector)
             result = await session.execute(select(KnowledgeChunk, distance.label('distance')).join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id).where(KnowledgeChunk.user_id == user_id, KnowledgeDocument.user_id == user_id, KnowledgeDocument.knowledge_base_id.in_(knowledge_base_ids), KnowledgeDocument.deleted_at.is_(None), KnowledgeDocument.status == 'READY', KnowledgeChunk.revision_id == KnowledgeDocument.current_revision_id, KnowledgeChunk.embedding_model == settings.embedding_model, KnowledgeChunk.embedding_dimension == 1024, KnowledgeChunk.vector_value.is_not(None)).order_by(distance, KnowledgeChunk.id).limit(limit))

@@ -606,12 +606,12 @@ async def context_block(
         # 从 app.core.config 引入 读取运行配置（get_settings）。
         from app.core.config import get_settings
 
-        # 从 app.services.embedding_service 引入 embedtexts（embed_texts）。
-        from app.services.embedding_service import embed_texts
+        # 从 app.services.embedding_service 引入 查询向量（embed_query）。
+        from app.services.embedding_service import embed_query
         # 执行可能失败的处理；异常进入 except，finally 负责一定要执行的收尾。
         try:
-            # 把从等待执行“调用 embed_texts 完成embedtexts处理”得到的结果完成后的结果中按固定数值 0取出的内容保存到 向量（vector）。
-            vector = (await embed_texts([query]))[0]
+            # 同一轮内知识检索与记忆检索共用同一查询向量。
+            vector = await embed_query(query)
             # 异步进入执行“调用 db.session 完成当前会话处理”得到的结果，命名为 session；退出时由上下文管理器提交、回滚或释放资源。
             async with db.session() as session:
                 # 把执行“调用 MemoryEmbedding.vector_value.cosine_distance 完成cosinedistance处理”得到的结果保存到 distance。
