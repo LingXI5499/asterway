@@ -1,9 +1,6 @@
 # 在长度预算内组合完整历史轮次、摘要、已确认记忆和知识引用。
 # 组装模型上下文：稳定系统提示、旧摘要、边界后最近消息和当前提问。
 
-# 引入 JSON 编码和解析库（json），供下面调用其功能。
-import json
-
 # 从 typing 引入 Any。
 from typing import Any
 
@@ -27,6 +24,9 @@ from app.services import memory_service, retrieval_service
 
 # 从 app.services.embedding_service 引入 请求级向量缓存作用域（embedding_request_scope）。
 from app.services.embedding_service import embedding_request_scope
+
+# 从 app.services.token_budget 引入 Token 估算（保守估算，避免上下文溢出）。
+from app.services.token_budget import estimate_messages_tokens, estimate_tokens
 
 
 # 函数 messages_for_turn：失败轮次只保留用户原文；成功轮次必须包含完整的工具请求与结果。；接收 本轮对话（turn）。
@@ -148,15 +148,15 @@ async def build_model_messages(db: Database, *, user_id: int, conversation_id: i
         messages.append({'role': 'user', 'content': '【检索说明】本轮上下文预算不足，未检索知识库；不要声称已依据知识库回答。'})
     elif retrieval.status is retrieval_service.RetrievalStatus.NO_MATCH:
         messages.append({'role': 'user', 'content': '【检索说明】已检索所选知识库但没有找到相关资料；不要声称已依据知识库内容回答。'})
-    reserved = len(json.dumps(messages, ensure_ascii=False)) + len(question) + 512
-    budget = settings.agent_context_max_chars - reserved
+    reserved = estimate_messages_tokens(messages) + estimate_tokens(question)
+    budget = settings.agent_context_max_tokens - settings.agent_context_output_reserve_tokens - reserved
     if budget < 0:
         raise AgentError(409, 'CONTEXT_BUDGET_EXCEEDED', '当前提问与摘要超出上下文预算，请缩短提问或新建会话')
     groups: list[list[dict[str, Any]]] = []
     used = count = 0
     for turn in reversed(turns):
         group = messages_for_turn(turn)
-        cost = len(json.dumps(group, ensure_ascii=False))
+        cost = estimate_messages_tokens(group)
         if used + cost > budget or count >= settings.agent_context_recent_messages:
             break
         groups.append(group)

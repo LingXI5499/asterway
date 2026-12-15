@@ -71,6 +71,10 @@ class Settings(BaseSettings):
     agent_context_recent_messages: int = Field(default=20, ge=2, le=100)
     # 声明 成长助手上下文最大chars（agent_context_max_chars），类型为 int；其内容为执行“调用 Field 完成字段处理”得到的结果。
     agent_context_max_chars: int = Field(default=24000, ge=2000, le=100_000)
+    # 声明 成长助手上下文最大tokens（agent_context_max_tokens），类型为 int；按保守 Token 估算分配历史预算。
+    agent_context_max_tokens: int = Field(default=24000, ge=2000, le=200_000)
+    # 声明 成长助手上下文输出预留tokens（agent_context_output_reserve_tokens），避免回复被截断。
+    agent_context_output_reserve_tokens: int = Field(default=2048, ge=256, le=32_000)
     # 声明 成长助手汇总trigger消息列表（agent_summary_trigger_messages），类型为 int；其内容为执行“调用 Field 完成字段处理”得到的结果。
     agent_summary_trigger_messages: int = Field(default=16, ge=4, le=100)
     # 声明 成长助手汇总keep消息列表（agent_summary_keep_messages），类型为 int；其内容为执行“调用 Field 完成字段处理”得到的结果。
