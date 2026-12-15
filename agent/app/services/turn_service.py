@@ -1341,6 +1341,8 @@ async def stream_turn(
                     "citations": started.context_metadata.get("citations", []),
                     # 填写used长期记忆编号列表（usedMemoryIds）字段，值为按指定键或参数读取对象中的内容；未找到时使用调用中给出的备用值。
                     "usedMemoryIds": started.context_metadata.get("memoryIds", []),
+                    # 检索状态：NOT_SELECTED / HIT / DEGRADED / NO_MATCH / ERROR，前端可据此提示资料可靠性。
+                    "retrievalStatus": started.context_metadata.get("retrieval", {}),
                     # 填写本次请求的追踪编号（traceId）字段，值为表达式 context.trace_id 的结果。
                     "traceId": context.trace_id,
                 },

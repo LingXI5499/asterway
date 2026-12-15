@@ -859,12 +859,13 @@ async def process_memory_embedding(db: Database, task: BackgroundTask) -> None:
             existing.updated_at = await database_time(session, existing)
 
 
-# 异步函数 search_chunks：在数据库内按用户、有效版本、模型过滤后计算距离；文本作为可见降级。；接收 Agent 数据库访问器（db）、用户编号（user_id）、查询条件（query）、上限（limit）。
-async def search_chunks(db: Database, user_id: int, query: str, limit: int, knowledge_base_ids: list[int] | None = None) -> list[tuple[KnowledgeChunk, float]]:
+# 异步函数 search_chunks_ranked：向量优先、关键词降级，并返回“向量阶段是否失败”供上层区分降级与无匹配。
+async def search_chunks_ranked(db: Database, user_id: int, query: str, limit: int, knowledge_base_ids: list[int] | None = None) -> tuple[list[tuple[KnowledgeChunk, float]], bool]:
     if not knowledge_base_ids:
-        return []
+        return [], False
     from sqlalchemy import select
     settings = get_settings()
+    vector_failed = False
     try:
         vector = (await embed_texts([query]))[0]
         async with db.session() as session:
@@ -872,12 +873,20 @@ async def search_chunks(db: Database, user_id: int, query: str, limit: int, know
             result = await session.execute(select(KnowledgeChunk, distance.label('distance')).join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id).where(KnowledgeChunk.user_id == user_id, KnowledgeDocument.user_id == user_id, KnowledgeDocument.knowledge_base_id.in_(knowledge_base_ids), KnowledgeDocument.deleted_at.is_(None), KnowledgeDocument.status == 'READY', KnowledgeChunk.revision_id == KnowledgeDocument.current_revision_id, KnowledgeChunk.embedding_model == settings.embedding_model, KnowledgeChunk.embedding_dimension == 1024, KnowledgeChunk.vector_value.is_not(None)).order_by(distance, KnowledgeChunk.id).limit(limit))
             rows = [(row, 1.0 - float(score)) for (row, score) in result if score <= 0.8]
             if rows:
-                return rows
-    except AgentError:
+                return rows, False
+    except (AgentError, SQLAlchemyError):
+        # 向量服务或向量查询失败时仍允许关键词降级；关键字查询失败由调用方按 ERROR 处理。
+        vector_failed = True
         logger.warning('knowledge_vector_fallback user=%s', user_id)
     terms = [term for term in re.split('[\\s，。、,.;；:：!?！？]+', query) if len(term) >= 2][:6]
     if not terms:
-        return []
+        return [], vector_failed
     async with db.session() as session:
         rows = await repo.keyword_chunks(session, user_id, terms, limit, knowledge_base_ids)
-    return [(row, 0.0) for row in rows]
+    return [(row, 0.0) for row in rows], vector_failed
+
+
+# 兼容入口：只返回结果，不关心是否发生向量降级。
+async def search_chunks(db: Database, user_id: int, query: str, limit: int, knowledge_base_ids: list[int] | None = None) -> list[tuple[KnowledgeChunk, float]]:
+    rows, _ = await search_chunks_ranked(db, user_id, query, limit, knowledge_base_ids)
+    return rows
