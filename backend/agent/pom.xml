@@ -27,5 +27,10 @@
             <!-- 声明当前工程、依赖或插件的名称。 -->
             <artifactId>common</artifactId>
         </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-test</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 </project>
