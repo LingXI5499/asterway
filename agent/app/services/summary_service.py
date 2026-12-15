@@ -34,6 +34,60 @@ from app.services.context_service import messages_for_turn
 # 把执行“读取 日志记录器（Logger） 的值”得到的结果保存到 日志记录器（logger）。
 logger = logging.getLogger(__name__)
 
+# 压缩标记：让模型知道这段内容被截断，原文仍保存在数据库。
+_TRUNCATION_MARK = "…（已截断，原文仍保存）…"
+
+
+def _truncate(text: str, cap: int) -> str:
+    if cap <= 0:
+        return ""
+    if len(text) <= cap:
+        return text
+    if cap <= len(_TRUNCATION_MARK) + 8:
+        return text[:cap]
+    head = max(1, int(cap * 0.7))
+    tail = max(0, cap - head - len(_TRUNCATION_MARK))
+    return text[:head] + _TRUNCATION_MARK + (text[-tail:] if tail else "")
+
+
+def _compact_value(value, cap: int):
+    """递归压缩字符串值，保留结构，便于模型理解工具调用与结果。"""
+    if isinstance(value, str):
+        return _truncate(value, cap)
+    if isinstance(value, list):
+        return [_compact_value(item, cap) for item in value]
+    if isinstance(value, dict):
+        return {key: _compact_value(item, cap) for key, item in value.items()}
+    return value
+
+
+def _compact_messages(messages: list[dict], budget: int) -> str:
+    """把单轮消息确定性压缩到预算内：保留角色、工具调用标识与首尾内容。"""
+    cap = max(80, budget // max(1, len(messages)))
+    while True:
+        compacted = []
+        for message in messages:
+            item = {"role": message.get("role")}
+            content = message.get("content")
+            if content is not None:
+                item["content"] = _truncate(str(content), cap)
+            for key in ("tool_calls", "tool_call_id", "name"):
+                if message.get(key):
+                    item[key] = _compact_value(message[key], max(40, cap // 2))
+            compacted.append(item)
+        encoded = json.dumps(compacted, ensure_ascii=False, separators=(",", ":"))
+        if len(encoded) <= budget:
+            return encoded
+        if cap <= 60:
+            break
+        cap = max(60, int(cap * 0.6))
+    # 消息条数过多时，保留首条请求与最后两条，其余以说明替代；原文不受影响。
+    reduced = compacted[:1] + [
+        {"role": "user", "content": f"（中间 {max(0, len(compacted) - 3)} 条消息因预算省略，原文仍保存在数据库）"}
+    ] + compacted[-2:]
+    encoded = json.dumps(reduced, ensure_ascii=False, separators=(",", ":"))
+    return _truncate(encoded, max(len(_TRUNCATION_MARK) + 8, budget))
+
 
 # 函数 _transcript：只覆盖完整装入输入的轮次，不把因预算未送出的消息标为已摘要。；接收 对话轮次（turns）、额度（budget）。
 def _transcript(turns: list[message_repository.HistoryTurn], budget: int) -> tuple[str, int | None]:
@@ -52,7 +106,12 @@ def _transcript(turns: list[message_repository.HistoryTurn], budget: int) -> tup
         size = len(line) + (2 if lines else 0)
         # 检查条件 used + size > budget 是否成立；成立时执行缩进的分支。
         if used + size > budget:
-            # 立即退出当前循环，不再处理后续条目。
+            # 首轮就超预算时做有界压缩，避免摘要边界永远停在这一轮。
+            if not lines and budget >= 128:
+                line = _compact_messages(messages_for_turn(turn), budget)
+                lines.append(line)
+                used = len(line)
+                boundary = turn.last_message_no
             break
         # 把新条目放到列表末尾。
         lines.append(line)
