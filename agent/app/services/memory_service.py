@@ -4,6 +4,9 @@
 # 引入 logging，供下面调用其功能。
 import logging
 
+# 引入 re，用于中文关键词提取。
+import re
+
 # 从 datetime 引入 协调世界时（UTC）、日期时间类型（datetime）。
 from datetime import UTC, datetime
 
@@ -51,6 +54,58 @@ _KIND_LABELS = {
     # 填写目标上下文（GOAL_CONTEXT）字段，值为固定文字 '目标背景'。
     "GOAL_CONTEXT": "目标背景",
 }
+
+# 中文连续片段与英文/数字词，用于无向量命中时的关键词回退。
+_CJK_RUN = re.compile(r"[\u4e00-\u9fff]+")
+_WORD_RUN = re.compile(r"[A-Za-z0-9_]{2,}")
+# 疑问词与泛化词不参与匹配，避免把无关事实拉进上下文。
+_KEYWORD_STOPWORDS = {
+    "什么", "怎么", "如何", "哪些", "哪个", "是否", "可以", "需要", "现在",
+    "我的", "我们", "这个", "那个", "以及", "还有", "一个", "没有", "是不",
+}
+
+
+def _memory_keywords(query: str, *, limit: int = 12) -> list[str]:
+    """把查询拆成中文二元词与英文词，保留可用于内容匹配的片段。"""
+    tokens: list[str] = []
+    for run in _CJK_RUN.findall(query or ""):
+        if len(run) <= 2:
+            tokens.append(run)
+        else:
+            tokens.extend(run[index:index + 2] for index in range(len(run) - 1))
+    tokens.extend(word.lower() for word in _WORD_RUN.findall(query or ""))
+    result: list[str] = []
+    for token in tokens:
+        if len(token) < 2 or token in _KEYWORD_STOPWORDS or token in result:
+            continue
+        result.append(token)
+    return result[:limit]
+
+
+def _keyword_score(content: str | None, keywords: list[str]) -> int:
+    text = (content or "").lower()
+    return sum(len(keyword) for keyword in keywords if keyword in text)
+
+
+def _rank_by_keywords(rows: list[Memory], keywords: list[str], *, limit: int = 6) -> list[Memory]:
+    """只保留命中关键词的事实类记忆，按命中权重与新旧排序。"""
+    scored = [(_keyword_score(row.content, keywords), row) for row in rows]
+    scored = [item for item in scored if item[0] > 0]
+    scored.sort(key=lambda item: (-item[0], -item[1].id))
+    return [row for _, row in scored[:limit]]
+
+
+def _select_context_rows(rows: list[Memory], matches: list[Memory], query: str | None) -> tuple[list[Memory], str]:
+    """决定注入的记忆集合：语义命中优先，无命中时用关键词回退，约束和偏好始终保留。"""
+    if matches:
+        seen = {row.id for row in matches}
+        return matches + [row for row in rows if row.id not in seen and row.kind in {"CONSTRAINT", "PREFERENCE"}], "HIT"
+    stable = [row for row in rows if row.kind in {"CONSTRAINT", "PREFERENCE"}]
+    keywords = _memory_keywords(query or "")
+    related = _rank_by_keywords([row for row in rows if row.kind not in {"CONSTRAINT", "PREFERENCE"}], keywords)
+    if related:
+        return related + stable, "FALLBACK"
+    return stable, "NO_MATCH"
 # 把按字段名保存多个值的字典保存到 状态名称对应表（_STATUS_LABELS）。
 _STATUS_LABELS = {
     # 填写候选（CANDIDATE）字段，值为固定文字 '待确认'。
@@ -545,6 +600,7 @@ async def context_block(
         # 把空值，表示当前还没有对应内容交还给调用方，本函数到此结束。
         return None
     # 检查条件 query 是否成立；成立时执行缩进的分支。
+    retrieval = "SKIPPED"
     if query:
 
         # 从 app.core.config 引入 读取运行配置（get_settings）。
@@ -574,15 +630,15 @@ async def context_block(
                     MemoryEmbedding.vector_value.is_not(None), distance <= 0.8,
                 # 继续传入或组合调用 ).order_by 完成顺序按处理，完成上面尚未结束的表达式。
                 ).order_by(distance, Memory.id).limit(10)))
-            # 把逐项处理数据，并按这里的条件筛选或转换后收集结果保存到 已读（seen）。
-            seen = {row.id for row in matches}
-            # 明确约束和偏好在语义不近时仍作为稳定背景；普通事实按相关性选择。
-            # 把按 matches + [row for row in rows if row.id not in seen and row.kind in {'CONSTRAINT', 'PREFERENCE'}] 计算的结果保存到 记录列表（rows）。
-            rows = matches + [row for row in rows if row.id not in seen and row.kind in {"CONSTRAINT", "PREFERENCE"}]
-        # 捕获AgentError异常，执行下面的错误处理。
-        except AgentError:
-            # 这里不执行额外操作，只保留合法的空分支或占位结构。
-            pass
+            # 语义命中优先；无命中时用关键词回退，并区分“无匹配”与“降级”。
+            rows, retrieval = _select_context_rows(rows, matches, query)
+        # 向量服务或数据库异常时降级，不让记忆检索拖垮整轮对话。
+        except (AgentError, SQLAlchemyError):
+            logger.warning("agent_memory_retrieval_degraded user=%s", user_id)
+            rows, _ = _select_context_rows(rows, [], query)
+            retrieval = "DEGRADED"
+    if metadata is not None:
+        metadata["memoryRetrieval"] = retrieval
     # 声明 lines，类型为 list[str]；其内容为空列表或集合。
     lines: list[str] = []
     # 把固定数值 0保存到 used。
