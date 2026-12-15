@@ -1,0 +1,62 @@
+{
+  "manifestVersion": 1,
+  "algorithm": "sha256",
+  "note": "迁移 SQL 变更必须先评审，再用 write 更新台账；verify 在 CI 中检测漂移。",
+  "files": [
+    {
+      "path": "backend/app/src/main/resources/sql/agent.sql",
+      "bytes": 224425,
+      "sha256": "7d02541c132de5a650e210b2d5a2337bbbd9b5a9127b2898f72c154c4a2f31a9"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/dashboard.sql",
+      "bytes": 18222,
+      "sha256": "a941c65d9b8f91040ad049c65583f80fbe45d062b21b03c190ae6b94a7664e35"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/execution.sql",
+      "bytes": 19477,
+      "sha256": "5dc78c8c614822b82653f9ddca8d04d9a66ba4b1d0682306fcf709ffd290bc7a"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/goal.sql",
+      "bytes": 21935,
+      "sha256": "c2bda810816591ba6bff9ae970cda1861f1be323c9a4e71be33775ec3eed72dd"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/habit.sql",
+      "bytes": 29300,
+      "sha256": "e3715bc2803332d9aff31da9220cb736dad2824753f5294ccf80f0e51d39a526"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/identity.sql",
+      "bytes": 145169,
+      "sha256": "25e3502e4cee181565bb0fcf4ebf9bf5415ec747987d7e33a9953e8cd82ba981"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/notification.sql",
+      "bytes": 16868,
+      "sha256": "647df1c599cdd9f98727e086ee2a98f89411ab9de8007910b235929d48a5dea5"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/planning.sql",
+      "bytes": 14020,
+      "sha256": "14b572b41d66377fb383d4489652b33b1e4cd9c34e2e102ff5127b970dedd30f"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/stage.sql",
+      "bytes": 16525,
+      "sha256": "3f39f7216356b575d2051c7720fb8b4de691f0b68503b1d0e937929fb837e202"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/statistics.sql",
+      "bytes": 29175,
+      "sha256": "86a3aee667097b213f5ed751053538e1b2bc1adfc86a642137a89309c248e909"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/task.sql",
+      "bytes": 20343,
+      "sha256": "77f147c01df4cabe00ee70eb5a2f3099336453f4d40e4a52b9f85c5689e5778a"
+    }
+  ]
+}
