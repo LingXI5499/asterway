@@ -64,7 +64,7 @@
 
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
-| X06 | 观测与全量回归 | IN_PROGRESS | 本轮 | 本地全量：Java 13、Python 91 passed/10 skipped、前端 40、build 成功；`start-all.ps1` 四端就绪、Agent `storageReady` 全 true；未做长稳与远程 CI |
+| X06 | 观测与全量回归 | IN_PROGRESS | `acc6c7d` | 本地全量：Java 13、Python 91 passed/10 skipped、前端 40、build 成功；四端就绪，Agent 已用新代码重启且 `storageReady` 全 true；未做长稳与远程 CI，详见 `03-final-acceptance.md` |
 
 ## 下一步（续接指引）
 
