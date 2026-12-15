@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Java 契约测试 | `mvn --no-transfer-progress -f backend/pom.xml test` | exit 0，13 项通过 |
 | Python 规范 | `ruff check app tests` | All checks passed |
-| Python 测试 | `pytest -q` | 91 passed，10 skipped |
+| Python 测试 | `pytest -q` | 95 passed，10 skipped（新增 M01 4 项） |
 | 前端 Agent | `npm run test:agent` | 9 passed |
 | 前端规划 | `npm run test:planning` | 18 passed |
 | 前端知识库 | `npm run test:knowledge` | 9 passed |
@@ -43,12 +43,12 @@
 | A01 真实库事务与并发 | BLOCKED | 应用角色无 `CREATEDB`、无 schema 建表权限；需可写隔离库 |
 | A02 迁移实跑与备份演练 | BLOCKED | 同上，且真实库迁移需审批 |
 | D01 / D02 / X02 | BLOCKED | 数据量过小、无 `pg_stat_statements`、无固定负载 |
-| M01 多 provider | TODO | 缺第二家真实密钥与费用预算；需先设计按会话固定模型 |
+| M01 多 provider | IN_PROGRESS | 注册表与按提供方隔离客户端已完成（4 项测试）；业务调用点未切换，缺第二家真实密钥与按会话固定模型的 schema |
 | R03 向量 profile 隔离 | TODO | 需可写测试库做 profile 回填与重建索引 |
 | X03 记忆冲突与来源 | TODO | 需产品确认冲突策略 |
 | X04 切片与 RRF | TODO | 需标注集评估融合收益 |
 | X05 引用与写入幻觉控制 | TODO | 需确认写操作确认链路 |
-| X06 长稳与远程 CI | IN_PROGRESS | 已完成本地全量与启动核验；30 分钟长稳、远程 CI 未做 |
+| X06 长稳与远程 CI | IN_PROGRESS | 本地全量与 3 分钟冒烟（252 次检查 0 失败，P95 8.4ms）已完成；30–60 分钟长稳、远程 CI 未做 |
 
 ## 5. 结论
 
