@@ -74,6 +74,7 @@ jobs:
           npm run test:agent
           npm run test:planning
           npm run test:knowledge
+          npm run test:http
       - name: Build
         run: npm run build
 

@@ -125,40 +125,107 @@ export /* 拒绝Unauthorized（rejectUnauthorized）：调用 rejectUnauthorized
     window.dispatchEvent(new Event("asterway:unauthorized"));
   }
 }
+// 普通读写请求的应用层截止时间；上传单独放宽，流式对话不设总时限。
+const DEFAULT_REQUEST_TIMEOUTS = { read: 15000, write: 20000, upload: 180000 };
+let requestTimeouts = { ...DEFAULT_REQUEST_TIMEOUTS };
+
+export function configureTimeouts(next = {}) {
+  requestTimeouts = { ...requestTimeouts, ...next };
+  return { ...requestTimeouts };
+}
+
+function resolveTimeout(options) {
+  if (Number.isFinite(options.timeoutMs) && options.timeoutMs > 0)
+    return options.timeoutMs;
+  const method = (options.method || "GET").toUpperCase();
+  const upload =
+    typeof FormData !== "undefined" && options.rawBody instanceof FormData;
+  if (upload) return requestTimeouts.upload;
+  return method === "GET" || method === "HEAD"
+    ? requestTimeouts.read
+    : requestTimeouts.write;
+}
+
+// 组合调用方信号与超时信号：任一触发都会取消请求，清理时移除监听。
+function abortGuard(signal, timeoutMs) {
+  const controller = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    controller.abort(new DOMException("请求超时", "TimeoutError"));
+  }, timeoutMs);
+  const forward = () => controller.abort(signal?.reason);
+  if (signal) {
+    if (signal.aborted) forward();
+    else signal.addEventListener("abort", forward, { once: true });
+  }
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    cleanup() {
+      clearTimeout(timer);
+      signal?.removeEventListener?.("abort", forward);
+    },
+  };
+}
+
 export /* 接口（api）：调用 api 完成接口处理。 */ async function api(path, options = {}) {
   const /* 上下文（context）保存调用 captureSessionRequest 完成capture会话请求处理。 */ context = captureSessionRequest();
   const /* 身份凭据（token）保存表达式 context.token 的结果。 */ token = context.token;
-  const /* 响应（response）保存等待 根据前面的条件，从两个候选结果中选择一个：fetch("/asterway" + path, { method: options.method || "GET", headers: { ...(options.body ? { "Conten… 完成后取得结果。 */ response = await fetch("/asterway" + path, {
-    /* 方法（method）字段使用优先使用前面的有效值，没有时采用后面的备用值：options.method || "GET"。 */
-    method: options.method || "GET",
-    /* 请求头集合（headers）字段使用根据前面的条件，从两个候选结果中选择一个：{ ...(options.body ? { "Content-Type": "application/json" } : {}), ...(options.headers || {}), ...(t…。 */
-    headers: {
-      ...(options.body ? { /* 内容类型（Content-Type）字段使用固定文字 'application/json'。 */ "Content-Type": "application/json" } : {}),
-      ...(options.headers || {}),
-      ...(token ? { /* 授权（Authorization）字段使用表达式 `Bearer ${token}` 的结果。 */ Authorization: `Bearer ${token}` } : {}),
-    },
-    /* 请求正文（body）字段使用根据前面的条件，从两个候选结果中选择一个：options.rawBody ?? (options.body ? JSON.stringify(options.body) : undefined)。 */
-    body: options.rawBody ?? (options.body ? JSON.stringify(options.body) : undefined),
-    /* 取消信号（signal）字段使用表达式 options.signal 的结果。 */
-    signal: options.signal,
-  });
-  const /* 结果（result）保存等待 调用 response.json 完成JSON 编码和解析库处理 完成后取得结果。 */ result = await response.json().catch(() => ({}));
-  /* 调用 acceptSessionHeaders 完成接受会话请求头集合处理。 */
-  acceptSessionHeaders(context, response);
-  /* 检查条件 !response.ok || result.code !== "OK" 是否成立，成立时走这一分支。 */
-  if (!response.ok || result.code !== "OK") {
-    /* 检查条件 response.status === 401 是否成立，成立时走这一分支。 */
-    if (response.status === 401) /* 调用 rejectUnauthorized 完成拒绝Unauthorized处理。 */ rejectUnauthorized(context);
-    /* 抛出新建 接口错误（ApiError） 实例，当前操作按失败处理。 */
-    throw new ApiError(
-      result.message || `请求失败（${response.status}）`,
-      response.status,
-      result.code,
-      result.traceId,
-    );
+  const /* 方法（method）保存本次请求使用的 HTTP 方法。 */ method = options.method || "GET";
+  const /* 截止时间守卫（guard）保存组合后的取消信号与计时器。 */ guard = abortGuard(
+    options.signal,
+    resolveTimeout(options),
+  );
+  try {
+    const /* 响应（response）保存等待 fetch 完成后取得结果。 */ response = await fetch("/asterway" + path, {
+      /* 方法（method）字段使用本次请求的 HTTP 方法。 */
+      method,
+      /* 请求头集合（headers）字段使用与原来一致的组合。 */
+      headers: {
+        ...(options.body ? { /* 内容类型（Content-Type）字段使用固定文字 'application/json'。 */ "Content-Type": "application/json" } : {}),
+        ...(options.headers || {}),
+        ...(token ? { /* 授权（Authorization）字段使用表达式 `Bearer ${token}` 的结果。 */ Authorization: `Bearer ${token}` } : {}),
+      },
+      /* 请求正文（body）字段使用根据前面的条件，从两个候选结果中选择一个：options.rawBody ?? (options.body ? JSON.stringify(options.body) : undefined)。 */
+      body: options.rawBody ?? (options.body ? JSON.stringify(options.body) : undefined),
+      /* 取消信号（signal）字段使用组合后的信号。 */
+      signal: guard.signal,
+    });
+    const /* 结果（result）保存等待 调用 response.json 完成JSON 编码和解析库处理 完成后取得结果。 */ result = await response.json().catch(() => ({}));
+    /* 调用 acceptSessionHeaders 完成接受会话请求头集合处理。 */
+    acceptSessionHeaders(context, response);
+    /* 检查条件 !response.ok || result.code !== "OK" 是否成立，成立时走这一分支。 */
+    if (!response.ok || result.code !== "OK") {
+      /* 检查条件 response.status === 401 是否成立，成立时走这一分支。 */
+      if (response.status === 401) /* 调用 rejectUnauthorized 完成拒绝Unauthorized处理。 */ rejectUnauthorized(context);
+      /* 抛出新建 接口错误（ApiError） 实例，当前操作按失败处理。 */
+      throw new ApiError(
+        result.message || `请求失败（${response.status}）`,
+        response.status,
+        result.code,
+        result.traceId,
+      );
+    }
+    /* 返回表达式 result.data 的结果，当前函数到此结束。 */
+    return result.data;
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (guard.timedOut()) {
+      // 写请求超时只代表客户端放弃等待，结果未知；调用方应查询真实状态，不自动重放。
+      const ambiguous = !["GET", "HEAD"].includes(method.toUpperCase());
+      const failure = new ApiError(
+        ambiguous ? "请求超时，结果未知，请刷新后确认" : "请求超时，请稍后重试",
+        0,
+        "REQUEST_TIMEOUT",
+      );
+      failure.ambiguous = ambiguous;
+      throw failure;
+    }
+    throw error;
+  } finally {
+    guard.cleanup();
   }
-  /* 返回表达式 result.data 的结果，当前函数到此结束。 */
-  return result.data;
 }
 export /* 加载当前（loadCurrent）：加载 当前（Current）。 */ async function loadCurrent() {
   const /* 当前Epoch（currentEpoch）保存epoch。 */ currentEpoch = epoch;
