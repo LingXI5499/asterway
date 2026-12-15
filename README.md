@@ -88,9 +88,38 @@ Pop-Location
 
 ## 启动项目
 
+### Windows 一键启动（推荐）
+
+完成“第一次配置”和数据库准备后，在仓库根目录使用 PowerShell 执行：
+
+```powershell
+.\start-all.ps1
+```
+
+脚本会按 PostgreSQL / Redis → Java 后端 → Python Agent → 前端的顺序检查并启动服务，已在运行的服务会跳过。Java 源码比运行包新时会自动重新打包；也可以强制打包，并在全部就绪后打开浏览器：
+
+```powershell
+.\start-all.ps1 -Rebuild -Open
+```
+
+如果缺少私密配置，脚本会先从模板生成目标文件再退出。请填写以下文件后重新执行启动命令，不要把真实密钥或密码提交到 Git：
+
+- `.asterway-private/local-runtime/config/application.yml`：Java 数据库、Redis、JWT 和服务间密钥。
+- `agent/.env`：聊天与向量 API、Agent 数据库连接和服务间密钥。
+
+运行日志和进程记录保存在 `.asterway-private/local-runtime/`。停止本项目启动的 Java、Agent 和前端进程：
+
+```powershell
+.\stop-all.ps1
+```
+
+默认保留 PostgreSQL 与 Redis，避免影响其他项目。确认没有其他项目使用本机基础设施时，才可执行 `.\stop-all.ps1 -IncludeInfra` 一并停止它们。
+
+### 手动分终端启动
+
 先启动 PostgreSQL 与 Redis。Java、Agent、前端分别使用一个终端，下面三个终端都从仓库根目录开始。
 
-### 终端一：Java 后端
+#### 终端一：Java 后端
 
 ```powershell
 mvn --no-transfer-progress -f backend/pom.xml -DskipTests package
@@ -102,7 +131,7 @@ java -jar backend/app/target/app-0.1.0-SNAPSHOT.jar "--spring.config.additional-
 
 更换运行包前先停止旧 Java 进程，再重新打包启动。配置填错或数据库／Redis 不可达时，先检查 Java 启动日志。
 
-### 终端二：Python Agent
+#### 终端二：Python Agent
 
 ```powershell
 cd agent
@@ -111,7 +140,7 @@ cd agent
 
 必须在 `agent` 目录运行，以便读取 `.env` 和知识文件目录。Windows 使用 `run.py`，其中已配置异步数据库需要的事件循环。修改 `.env` 后需要重启这个进程。
 
-### 终端三：前端
+#### 终端三：前端
 
 ```powershell
 cd frontend
