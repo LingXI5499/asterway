@@ -186,7 +186,7 @@ async def upload(db: Database, user_id: int, *, file_name: str, mime_type: str, 
                 return existing, False
             storage_key = f"{user_id}/{uuid4().hex}{Path(clean_name).suffix.lower()}"
             target = _storage_root() / storage_key
-            temp = _stage_bytes(target, data)
+            temp = await asyncio.to_thread(_stage_bytes, target, data)
             row = await repo.create_document(session, user_id=user_id, knowledge_base_id=base.id,
                 title=_clean_name((title or clean_name).strip() or clean_name, limit=200), file_name=clean_name,
                 mime_type=mime, size_bytes=len(data), checksum=checksum, storage_key=storage_key, status="UPLOADED")

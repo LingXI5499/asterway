@@ -2,6 +2,8 @@
 # 文档历史和重新处理；用户与文档范围在每次读取、修改时核对。
 
 # 引入 hashlib，供下面调用其功能。
+# 引入 asyncio，把文件落盘放到线程中执行。
+import asyncio
 import hashlib
 
 # 从 pathlib 引入 路径（Path）。
@@ -107,7 +109,7 @@ async def replace(db: Database, user_id: int, document_id: int, *, version: int,
             number = int(await session.scalar(select(func.max(KnowledgeRevision.revision_no)).where(KnowledgeRevision.document_id == document_id)) or 0) + 1
             key = f'{user_id}/{uuid4().hex}{Path(name).suffix.lower()}'
             target = _storage_root() / key
-            temp = _stage_bytes(target, data)
+            temp = await asyncio.to_thread(_stage_bytes, target, data)
             row = KnowledgeRevision(user_id=user_id, document_id=doc.id, revision_no=number, file_name=name, mime_type=mime, size_bytes=len(data), checksum=checksum, storage_key=key, status='UPLOADED', index_status='PENDING', chunk_count=0)
             session.add(row)
             await session.flush()
