@@ -66,6 +66,9 @@ from app.llm.client import close_llm_client
 # 从 app.services.background_worker 引入 后台后台处理器（BackgroundWorker）。
 from app.services.background_worker import BackgroundWorker
 
+# 从 app.services.embedding_service 引入 关闭向量客户端（close_embedding_client）。
+from app.services.embedding_service import close_embedding_client
+
 # 从 app.services.turn_service 引入 shutdowngeneration（shutdown_generation）。
 from app.services.turn_service import shutdown_generation
 
@@ -185,6 +188,8 @@ async def lifespan(app: FastAPI):
         await app.state.java_client.close()
         # 等待调用 close_llm_client 完成关闭语言模型客户端处理完成后再继续。
         await close_llm_client()
+        # 释放向量服务复用的连接池。
+        await close_embedding_client()
 
 
 # 把执行“调用 FastAPI 完成Fast接口处理”得到的结果保存到 应用（app）。

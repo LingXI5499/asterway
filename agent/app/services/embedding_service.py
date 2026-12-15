@@ -2,6 +2,8 @@
 # OpenAI 兼容的文本向量接口；未配置密钥时不发起网络请求。
 
 # 引入 math，供下面调用其功能。
+# 引入 asyncio，用于客户端创建锁。
+import asyncio
 import math
 
 # 引入 时间与耗时工具库（time），供下面调用其功能。
@@ -18,6 +20,36 @@ from app.core.config import get_settings
 
 # 从 app.core.errors 引入 带状态码和可读提示的 Agent 异常（AgentError）。
 from app.core.errors import AgentError
+
+# 应用生命周期内复用的 HTTP 客户端：避免每次向量调用都新建连接池。
+_client: httpx.AsyncClient | None = None
+_client_lock = asyncio.Lock()
+_EMBEDDING_LIMITS = httpx.Limits(max_connections=8, max_keepalive_connections=4)
+
+
+def _http_client() -> httpx.AsyncClient:
+    global _client
+    if _client is None or _client.is_closed:
+        _client = httpx.AsyncClient(
+            timeout=get_settings().embedding_timeout_seconds,
+            trust_env=False,
+            limits=_EMBEDDING_LIMITS,
+        )
+    return _client
+
+
+async def _shared_http_client() -> httpx.AsyncClient:
+    async with _client_lock:
+        return _http_client()
+
+
+async def close_embedding_client() -> None:
+    """服务关闭时释放连接池。"""
+    global _client
+    async with _client_lock:
+        if _client is not None:
+            await _client.aclose()
+            _client = None
 
 
 # 函数 _endpoint：调用 _endpoint 完成endpoint处理；接收 基础（base）。
@@ -65,26 +97,15 @@ async def _embed_texts(texts: list[str]) -> list[list[float]]:
     }
     # 执行可能失败的处理；异常进入 except，finally 负责一定要执行的收尾。
     try:
-        # 异步进入执行“调用 httpx.AsyncClient 完成异步客户端处理”得到的结果，命名为 client；退出时由上下文管理器提交、回滚或释放资源。
-        async with httpx.AsyncClient(
-            # 传入超时（timeout），值为表达式 settings.embedding_timeout_seconds, trust_env=False 的结果。
-            timeout=settings.embedding_timeout_seconds, trust_env=False
-        # 继续传入或组合表达式 ) as client: 的结果，完成上面尚未结束的表达式。
-        ) as client:
-            # 把等待执行“调用 client.post 完成post处理”得到的结果完成后的结果保存到 响应（response）。
-            response = await client.post(
-                # 继续传入或组合调用 _endpoint 完成endpoint处理，完成上面尚未结束的表达式。
-                _endpoint(settings.embedding_base_url),
-                # 传入请求头集合（headers），值为表达式 { 的结果。
-                headers={
-                    # 填写授权（Authorization）字段，值为表达式 f"Bearer {api_key}" 的结果。
-                    "Authorization": f"Bearer {api_key}",
-                    # 继续传入或组合固定文字 'Content-Type": "application/json'，完成上面尚未结束的表达式。
-                    "Content-Type": "application/json",
-                },
-                # 传入JSON 编码和解析库（json），值为提交数据（payload）。
-                json=payload,
-            )
+        client = await _shared_http_client()
+        response = await client.post(
+            _endpoint(settings.embedding_base_url),
+            headers={
+                "Authorization": f"Bearer {api_key}",
+                "Content-Type": "application/json",
+            },
+            json=payload,
+        )
     # 捕获httpx.HTTPError异常，执行下面的错误处理，异常对象保存为 error。
     except httpx.HTTPError as error:
         # 中止本轮正常处理，抛出 执行“构造带 HTTP 状态码、业务错误码和可读提示的异常”得到的结果。
