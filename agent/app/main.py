@@ -70,7 +70,7 @@ from app.services.background_worker import BackgroundWorker
 from app.services.embedding_service import close_embedding_client
 
 # 从 app.services.turn_service 引入 shutdowngeneration（shutdown_generation）。
-from app.services.turn_service import shutdown_generation
+from app.services.turn_service import recover_summaries, shutdown_generation
 
 # 从 app.services.workflow_graph 引入 规划工作流工作流图（WorkflowGraph）。
 from app.services.workflow_graph import WorkflowGraph
@@ -164,6 +164,12 @@ async def lifespan(app: FastAPI):
         await app.state.background_worker.start()
         # 把应用（app）的当前状态（state）属性的后台后台处理器（background_worker）属性保存到 应用中的当前状态中的数据库中的后台后台处理器（app.state.database.background_worker）。
         app.state.database.background_worker = app.state.background_worker
+    # 进程中断可能留下未完成的摘要；启动时按积压扫描补调度，失败只记录不阻塞启动。
+    if app.state.database is not None:
+        try:
+            await recover_summaries(app.state.database, app.state.chat_slots)
+        except Exception:  # noqa: BLE001 - 摘要恢复是派生能力，不能阻止服务启动。
+            logger.warning("agent_summary_recovery_failed")
     # 执行可能失败的处理；异常进入 except，finally 负责一定要执行的收尾。
     try:
         # 向外逐项交付本次结果，下一次继续迭代时从这里往后执行。

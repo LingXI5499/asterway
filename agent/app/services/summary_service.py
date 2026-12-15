@@ -10,8 +10,14 @@ import json
 # 引入 logging，供下面调用其功能。
 import logging
 
+# 从 sqlalchemy 引入 计数（func）、选择（select）。
+from sqlalchemy import func, select
+
 # 从 app.core.config 引入 读取运行配置（get_settings）。
 from app.core.config import get_settings
+
+# 从 app.db.models 引入 对话（Conversation）、对话消息（ConversationMessage）。
+from app.db.models import Conversation, ConversationMessage
 
 # 从 app.db.session 引入 数据库（Database）。
 from app.db.session import Database
@@ -121,6 +127,21 @@ def _transcript(turns: list[message_repository.HistoryTurn], budget: int) -> tup
         boundary = turn.last_message_no
     # 把依次包含 执行“用指定分隔符把多段文字合起来”得到的结果、boundary 的集合交还给调用方，本函数到此结束。
     return "\n\n".join(lines), boundary
+
+
+async def pending_conversations(db: Database, *, limit: int = 10) -> list[tuple[int, int]]:
+    """找出重启后仍有摘要积压的活跃会话，供启动恢复调度。"""
+    settings = get_settings()
+    message_count = select(func.count(ConversationMessage.id)).where(
+        ConversationMessage.conversation_id == Conversation.id,
+        ConversationMessage.message_no > Conversation.summary_through_message_no,
+    ).correlate(Conversation).scalar_subquery()
+    async with db.session() as session:
+        rows = await session.execute(select(Conversation.user_id, Conversation.id).where(
+            Conversation.status == 'ACTIVE',
+            message_count > settings.agent_summary_trigger_messages,
+        ).order_by(Conversation.updated_at.desc()).limit(limit))
+        return [(int(user_id), int(conversation_id)) for user_id, conversation_id in rows]
 
 
 # 异步函数 run_summary_for_conversation：调用 run_summary_for_conversation 完成方案运行汇总for对话处理；接收 Agent 数据库访问器（db）、用户编号（user_id）、对话编号（conversation_id）、slots。

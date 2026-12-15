@@ -79,6 +79,10 @@ class Settings(BaseSettings):
     agent_summary_trigger_messages: int = Field(default=16, ge=4, le=100)
     # 声明 成长助手汇总keep消息列表（agent_summary_keep_messages），类型为 int；其内容为执行“调用 Field 完成字段处理”得到的结果。
     agent_summary_keep_messages: int = Field(default=8, ge=2, le=50)
+    # 声明 成长助手汇总恢复开关（agent_summary_recovery_enabled）；启动时补齐进程中断遗留的摘要积压。
+    agent_summary_recovery_enabled: bool = True
+    # 声明 成长助手汇总恢复上限（agent_summary_recovery_limit），控制单次启动最多补多少会话。
+    agent_summary_recovery_limit: int = Field(default=10, ge=0, le=50)
     # 声明 成长助手汇总最大chars（agent_summary_max_chars），类型为 int；其内容为执行“调用 Field 完成字段处理”得到的结果。
     agent_summary_max_chars: int = Field(default=8000, ge=500, le=16_000)
 

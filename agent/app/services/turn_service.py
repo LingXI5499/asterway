@@ -465,12 +465,17 @@ async def _finalize(
 
 # 函数 _schedule_summary：调用 _schedule_summary 完成安排汇总处理；接收 Agent 数据库访问器（db）、开始时（started）、slots。
 def _schedule_summary(db: Database, started: StartedTurn, slots: asyncio.Semaphore) -> None:
+    _schedule_summary_for(db, started.user_id, started.conversation_id, slots)
+
+
+# 函数 _schedule_summary_for：按用户与会话编号调度摘要，供正常轮次与启动恢复共用。
+def _schedule_summary_for(db: Database, user_id: int, conversation_id: int, slots: asyncio.Semaphore) -> None:
     # 检查条件 _SHUTTING_DOWN 是否成立；成立时执行缩进的分支。
     if _SHUTTING_DOWN:
         # 把空值交还给调用方，本函数到此结束。
         return
-    # 把依次包含 开始时（started）的用户编号（user_id）属性、开始时（started）的对话编号（conversation_id）属性 的集合保存到 键（key）。
-    key = (started.user_id, started.conversation_id)
+    # 把依次包含 用户编号（user_id）、对话编号（conversation_id） 的集合保存到 键（key）。
+    key = (user_id, conversation_id)
     # 检查条件 key in _SUMMARY_TASKS and (not _SUMMARY_TASKS[key].done()) 是否成立；成立时执行缩进的分支。
     if key in _SUMMARY_TASKS and not _SUMMARY_TASKS[key].done():
         # 加入集合或登记一条待保存记录。
@@ -481,11 +486,11 @@ def _schedule_summary(db: Database, started: StartedTurn, slots: asyncio.Semapho
     task = asyncio.create_task(
         # 继续传入或组合调用 summary_service.run_summary_for_conversation 完成方案运行汇总for对话处理，完成上面尚未结束的表达式。
         summary_service.run_summary_for_conversation(
-            # 继续传入或组合表达式 db, started.user_id, started.conversation_id, slots 的结果，完成上面尚未结束的表达式。
-            db, started.user_id, started.conversation_id, slots
+            # 继续传入或组合表达式 db, user_id, conversation_id, slots 的结果，完成上面尚未结束的表达式。
+            db, user_id, conversation_id, slots
         ),
-        # 传入名称（name），值为表达式 f"agent-summary-{started.conversation_id}" 的结果。
-        name=f"agent-summary-{started.conversation_id}",
+        # 传入名称（name），值为表达式 f"agent-summary-{conversation_id}" 的结果。
+        name=f"agent-summary-{conversation_id}",
     )
     # 加入集合或登记一条待保存记录。
     _BACKGROUND_TASKS.add(task)
@@ -507,10 +512,27 @@ def _schedule_summary(db: Database, started: StartedTurn, slots: asyncio.Semapho
             # 检查条件 not done.cancelled() 是否成立；成立时执行缩进的分支。
             if not done.cancelled():
                 # 调用 _schedule_summary 完成安排汇总处理。
-                _schedule_summary(db, started, slots)
+                _schedule_summary_for(db, user_id, conversation_id, slots)
 
     # 调用 task.add_done_callback 完成加入已完成callback处理。
     task.add_done_callback(completed)
+
+
+async def recover_summaries(db: Database, slots: asyncio.Semaphore) -> int:
+    """启动时补齐进程中断遗留的摘要积压；同一会话并行摘要由版本与边界校验兜底。"""
+    settings = get_settings()
+    if not settings.agent_summary_recovery_enabled or _SHUTTING_DOWN:
+        return 0
+    try:
+        rows = await summary_service.pending_conversations(db, limit=settings.agent_summary_recovery_limit)
+    except Exception:  # noqa: BLE001 - 恢复扫描失败不能阻止服务启动。
+        logger.warning("agent_summary_recovery_scan_failed")
+        return 0
+    for user_id, conversation_id in rows:
+        _schedule_summary_for(db, user_id, conversation_id, slots)
+    if rows:
+        logger.info("agent_summary_recovery_scheduled count=%s", len(rows))
+    return len(rows)
 
 
 # 异步函数 shutdown_generation：先取消生成，再收敛派生补存任务；数据库与模型连接最后关闭。
