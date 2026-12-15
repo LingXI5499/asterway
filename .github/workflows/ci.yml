@@ -1,0 +1,136 @@
+name: CI
+
+# 说明：本工作流只做构建与测试，不部署、不接触真实库。
+# 隔离数据库检查在未配置 ASTERWAY_KB_TEST_CONFIG 时显式跳过，并以 SKIPPED 标注，
+# 不得据此宣称数据库验证通过。
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Java test & package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      - name: Unit tests
+        run: mvn -B --no-transfer-progress -f backend/pom.xml test
+      - name: Package (skip tests, already run)
+        run: mvn -B --no-transfer-progress -f backend/pom.xml -DskipTests package
+
+  agent:
+    name: Python lint & pytest
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: agent
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Ruff
+        run: python -m ruff check app tests
+      - name: Pytest
+        run: python -m pytest -q
+
+  frontend:
+    name: Frontend tests & build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Tests
+        run: |
+          npm run test:agent
+          npm run test:planning
+          npm run test:knowledge
+      - name: Build
+        run: npm run build
+
+  migration-manifest:
+    name: SQL migration manifest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify checksums
+        run: python scripts/migration/sql_manifest.py verify
+
+  sql-isolation:
+    name: Isolated SQL checks (optional)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - name: Detect test database secret
+        id: gate
+        env:
+          KB_TEST_CONFIG: ${{ secrets.ASTERWAY_KB_TEST_CONFIG }}
+        run: |
+          if [ -n "$KB_TEST_CONFIG" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Mark as skipped
+        if: steps.gate.outputs.available != 'true'
+        run: |
+          echo "::warning::未配置 ASTERWAY_KB_TEST_CONFIG，隔离数据库检查已跳过，不能视为通过。"
+          {
+            echo "### 隔离 SQL 检查：SKIPPED"
+            echo ""
+            echo "未配置 ASTERWAY_KB_TEST_CONFIG，数据库相关测试没有执行。"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "SQL isolation tests SKIPPED (no ASTERWAY_KB_TEST_CONFIG)."
+      - name: Install
+        if: steps.gate.outputs.available == 'true'
+        working-directory: agent
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev]"
+      - name: Run isolated database tests
+        if: steps.gate.outputs.available == 'true'
+        working-directory: agent
+        env:
+          ASTERWAY_KB_TEST_CONFIG: ${{ secrets.ASTERWAY_KB_TEST_CONFIG }}
+        run: python -m pytest -q tests/test_knowledge_bases.py
+      - name: Summary
+        if: steps.gate.outputs.available == 'true'
+        run: |
+          echo "### 隔离 SQL 检查：执行完成" >> "$GITHUB_STEP_SUMMARY"
+          echo "使用 ASTERWAY_KB_TEST_CONFIG 指向的专用测试库；真实库未参与。" >> "$GITHUB_STEP_SUMMARY"
