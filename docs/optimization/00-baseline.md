@@ -14,36 +14,45 @@
 | Maven | 3.9.4 | 与 README 一致 |
 | Python | 3.12.0 | `agent/.venv` 已存在 |
 | Node / npm | 22.23.2 / 10.9.8 | 满足 Vite 要求 |
-| PostgreSQL | 17，本机服务原为 Stopped | 见第 4 节 |
-| Redis | 未运行 | 本轮测试不依赖 |
+| PostgreSQL | 17.12，端口 5432 | 服务控制无权限，改用 `pg_ctl` 启动，实例可用 |
+| Redis | 6/7（`D:\Develop\Redis`） | `start-all.ps1` 启动成功，6379 可连 |
 | Docker | CLI 29.10.1，守护进程未运行 | 无法使用 Testcontainers |
 
-## 2. 基线测试结果
+## 2. 最终回归结果（本轮结束）
 
 | 命令 | 结果 | 说明 |
 | --- | --- | --- |
-| `mvn -f backend/pom.xml -q -DskipTests package` | exit 0 | 全模块可构建 |
-| `mvn -f backend/pom.xml -pl agent -am test` | 13 passed | 本轮新增；改动前仓库无 `src/test`，Java 测试数为 0 |
-| `python -m ruff check app tests`（agent 目录） | All checks passed | 无历史 lint 失败 |
-| `python -m pytest -q`（agent 目录） | 47 passed, 10 skipped, 24.62s | 10 项跳过为需要专用数据库/配置的用例 |
-| `npm run test:agent` | 9 passed | |
-| `npm run test:planning` | 18 passed | |
-| `npm run test:knowledge` | 9 passed | |
-| `npm run build` | exit 0 | 有单 chunk > 500 kB 警告，属既有构建提示，本轮不处理 |
+| `mvn --no-transfer-progress -f backend/pom.xml test` | exit 0 | Java 契约测试 13 项通过 |
+| `python -m ruff check app tests` | All checks passed | |
+| `python -m pytest -q` | 91 passed, 10 skipped, 3.5s | 新增 A04/C02/C03/C04/M02/M03/R02/R04/X01 共 34 项 |
+| `npm run test:agent / planning / knowledge / http` | 9 + 18 + 9 + 4 通过 | 共 40 项 |
+| `npm run build` | exit 0 | 仅有既有 chunk 体积提示 |
 
 ## 3. Java 测试基线缺口
 
-改动前 `backend/` 下没有任何 `src/test` 目录，`spring-boot-starter-test` 只在 `app` 模块声明且无测试。本轮为 `agent` 模块补充测试依赖和 13 项契约测试，见 `records/00-batch0.md`。
+改动前 `backend/` 下没有任何 `src/test` 目录；本轮为 `agent` 模块补充测试依赖与 13 项 Plan Commit 契约测试，仍未覆盖真实库事务与并发，相关验收标 `BLOCKED`。
 
 ## 4. 数据库与隔离环境
 
-- 本机 `postgresql-x64-17` 服务处于 Stopped，且当前会话无服务控制权限；改用 `pg_ctl` 成功启动实例，核对结束后已恢复为停止状态。
-- 使用 `.asterway-private/local-runtime/config/application.yml` 中的 `asterway_dev` 角色连接失败（认证失败），说明配置密码与当前实例不一致；未尝试重置密码、未创建/修改任何数据库对象。
-- 未建立独立测试库，真实库事务、迁移与故障注入均未执行。相关验收项按规范标为 `BLOCKED`，不以 mock 结果冒充通过。
-- 未做备份恢复演练：缺少用户对真实库操作的明确授权，且没有可验证的备份文件。
+- `postgresql-x64-17` 服务无法由当前会话控制；用 `pg_ctl start -D D:\Develop\postgresql17\data` 启动，`stop -m fast` 可正常停止。
+- 历史“认证失败”原因已定位：YAML 中密码带引号，连接时未去除引号；去引号后 `asterway_dev` 可正常登录，`asterway_agent` 也可从其 `AGENT_DATABASE_URL` 登录。未重置任何密码。
+- 只读前置检查 `scripts/migration/preflight_v2.1.sql` 已在 `asterway_dev` 实跑：业务表/Agent 表存在，`agent` 与 `public` schema 均 `can_create=f`，迁移台账 `MISSING`（未执行建表脚本）。
+- 两个应用角色均无 `CREATEDB`，也无 schema 建表权限，因此无法创建隔离测试库/测试 schema；真实库写入、迁移、故障注入继续标 `BLOCKED`。
+- 未做备份恢复演练：缺少可恢复备份与授权窗口。
 
-## 5. 本轮未执行项
+## 5. 运行时核验（2026-12-15）
 
-- 真实模型调用、真实厂商联调（无授权测试密钥与费用预算）。
-- 压测、长时间稳定性测试（无隔离库与固定数据集）。
-- 远程 CI 实际运行（仅提交工作流文件，未推送、未触发）。
+- `start-all.ps1` 启动 PostgreSQL、Redis、Java（8089）、Agent（8001）、前端（5175），四个端口均就绪。
+- Java 日志：`Started AsterwayApplication in 10.19 seconds`，无 ERROR。
+- Agent `/health` 返回 200，`storageReady` 四项均为 `true`（conversation / memory / knowledge / planning-workflow），`embeddingConfigured=true`。
+- 前端根路径返回 200 HTML。
+- 连接预算实测：PostgreSQL `max_connections=100`；Java JDBC 连接 10；Agent 连接 2（配置池上限 5）；当前总量远低于上限。
+- 数据规模：`knowledge_chunk=3465`、`knowledge_document=17`、`conversation=2`、`conversation_message=30`、`habit=1`、`task=24`、`execution_session=1`。
+- 向量检索执行计划：`knowledge_chunk` 已有 HNSW 索引 `ix_agent_chunk_vector`，但当前 3.4k 行规模下实际走 Seq Scan + Sort，单次约 597–633 ms；未做索引/查询改动（缺少 Recall 标注集）。
+
+## 6. 本轮未执行项
+
+- 真实模型调用、双厂商联调（无授权密钥与费用预算）。
+- 压测、长稳、30/365/1095 天习惯数据集（无隔离库与建表权限）。
+- 远程 CI 实际运行（分支未推送）。
+- 大模型多 provider 网关、向量 profile 迁移、记忆冲突/引用写入幻觉控制（依赖密钥、迁移授权或产品决策）。

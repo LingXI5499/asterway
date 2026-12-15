@@ -46,6 +46,6 @@ ON CONFLICT (version) DO NOTHING;
 
 ## 5. 已知限制
 
-- 当前没有可用的隔离数据库，`preflight_v2.1.sql` 与建表语句**尚未在真实库执行**，状态为 `BLOCKED`。
+- `preflight_v2.1.sql` 已于 2026-12-15 在 `asterway_dev` 只读执行：`agent` / `public` schema 均 `can_create=f`，迁移台账 `MISSING`；因此建表语句仍未执行，状态为 `BLOCKED`（需可写测试库或授权）。
 - 台账表只记录版本与校验和，不记录每张表的行数快照；行数对比需在备份恢复演练时人工记录。
 - CI 中的 `sql-isolation` 任务在未配置 `ASTERWAY_KB_TEST_CONFIG` 时显式跳过并标注 SKIPPED，不视为通过。
