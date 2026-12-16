@@ -395,7 +395,6 @@ onBeforeUnmount(() => {
 
     <!-- 显示一个布局容器；把组件或元素引用保存为 composerArea，供脚本读取；用样式类 agent-input-area 控制外观。 -->
     <div ref="composerArea" class="agent-input-area">
-    <slot name="knowledge"></slot>
     <!-- 显示表单；用样式类 agent-composer 控制外观；submit 事件触发时执行 submit。 -->
     <form class="agent-composer" @submit.prevent="submit">
       <!-- 显示输入项的文字标签；用样式类 agent-input-label 控制外观；for 固定为 agent-question-input。 -->
@@ -417,6 +416,8 @@ onBeforeUnmount(() => {
       />
       <!-- 显示一个布局容器；用样式类 agent-composer-footer 控制外观。 -->
       <div class="agent-composer-footer">
+        <!-- 显示由父组件补充的知识库范围选择器，位于输入框底部工具栏左侧。 -->
+        <slot name="knowledge"></slot>
         <!-- 显示行内文字区域；用样式类 agent-composer-context 控制外观。 -->
         <span class="agent-composer-context"><!-- 显示应用Icon（AppIcon）组件；name 固定为 sparkle；size 取自 16。 --><AppIcon name="sparkle" :size="16" /><!-- 显示行内文字区域。 --><span>成长助手</span><!-- 显示行内文字区域；用样式类 agent-composer-mode 控制外观。 --><span class="agent-composer-mode">基于你的目标与记录</span></span>
         <!-- 显示行内文字区域；仅当 draft.length > 7200 成立时渲染；用样式类 agent-draft-count 控制外观。 -->
@@ -504,7 +505,7 @@ onBeforeUnmount(() => {
 /* 以下规则应用于 .agent-composer-footer 选中的元素。 */
 .agent-composer-footer { /* 决定元素采用普通块、行内、Flex 或网格布局；取值 flex。 */ display: flex; /* 设置相邻布局条目之间的间隔；取值 12px。 */ gap: 12px; /* 设置 Flex 或网格条目在交叉方向上的对齐；取值 center。 */ align-items: center; /* 设置上方外侧留白；取值 16px。 */ margin-top: 16px; }
 /* 以下规则应用于 .agent-composer-context 选中的元素。 */
-.agent-composer-context { /* 决定元素采用普通块、行内、Flex 或网格布局；取值 inline-flex。 */ display: inline-flex; /* 设置 Flex 或网格条目在交叉方向上的对齐；取值 center。 */ align-items: center; /* 设置相邻布局条目之间的间隔；取值 8px。 */ gap: 8px; /* 设置文字或继承该颜色的图形颜色；取值 var(—aw-text-secondary)。 */ color: var(--aw-text-secondary); /* 设置字号；取值 12px。 */ font-size: 12px; /* 设置每行文字的高度；取值 16px。 */ line-height: 16px; }
+.agent-composer-context { /* 决定元素采用普通块、行内、Flex 或网格布局；取值 inline-flex。 */ display: inline-flex; /* 设置空间不足时条目缩小的比例；取值 0。 */ flex-shrink: 0; /* 设置 Flex 或网格条目在交叉方向上的对齐；取值 center。 */ align-items: center; /* 设置相邻布局条目之间的间隔；取值 8px。 */ gap: 8px; /* 设置文字或继承该颜色的图形颜色；取值 var(—aw-text-secondary)。 */ color: var(--aw-text-secondary); /* 设置字号；取值 12px。 */ font-size: 12px; /* 设置每行文字的高度；取值 16px。 */ line-height: 16px; }
 /* 以下规则应用于 .agent-composer-context > .aw-icon 选中的元素。 */
 .agent-composer-context > .aw-icon { /* 设置文字或继承该颜色的图形颜色；取值 var(—aw-brand)。 */ color: var(--aw-brand); }
 /* 以下规则应用于 .agent-composer-mode 选中的元素。 */
@@ -545,6 +546,7 @@ onBeforeUnmount(() => {
 .is-welcome .agent-disclaimer { /* 设置上方外侧留白；取值 24px。 */ margin-top: 24px; }
 /* 仅在指定屏幕或设备条件成立时使用这一组样式：(max-width: 1199px)。 */
 @media (max-width: 1199px) { /* 以下规则应用于 .agent-composer-mode 选中的元素。 */ .agent-composer-mode { /* 决定元素采用普通块、行内、Flex 或网格布局；取值 none。 */ display: none; } }
+@media (max-width: 899px) { /* 以下规则应用于 .agent-composer-context 选中的元素。 */ .agent-composer-context { /* 决定元素采用普通块、行内、Flex 或网格布局；取值 none。 */ display: none; } }
 /* 仅在指定屏幕或设备条件成立时使用这一组样式：(max-width: 899px)。 */
 @media (max-width: 899px) {
  /* 以下规则应用于 .agent-pane-head 选中的元素。 */
