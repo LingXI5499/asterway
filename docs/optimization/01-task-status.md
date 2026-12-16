@@ -10,7 +10,7 @@
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
 | A01 | Java 核心业务测试 | IN_PROGRESS | `93d9dec` | 13 项 mock 契约测试通过；真实库事务/并发无法验证：两个应用角色均无 `CREATEDB` 与建 schema 权限，真实库验收 `BLOCKED` |
-| A02 | 迁移台账与校验 | PASS | `42df1e4` | 清单校验、台账 DDL、只读前置检查；preflight 已在 `asterway_dev` 实跑，台账仍为 `MISSING`，未执行任何 DDL |
+| A02 | 迁移台账与校验 | PASS（隔离库实跑） | `42df1e4`、本轮 | 修复 11 处 `$tag$` 注释导致 `psql` 提前结束美元引用的问题并更新 manifest；独立 55432 集群空库初始化 11 个 SQL 全部成功、preflight 全 present、台账 11 行 + UNIQUE 重复保护、备份恢复到 `asterway_restored` 一致；真实库未执行任何 DDL，仍待授权 |
 | A03 | CI 流水线 | PASS | `31e2150` | 5 个 job；本地等价命令全绿；分支未推送，远程未触发 |
 
 ## 批次 1：正确性、容错与一致性

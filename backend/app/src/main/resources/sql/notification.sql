@@ -186,7 +186,7 @@ BEGIN
     END IF;
 -- 结束前面的条件表达式、循环或数据库程序块。
 END
--- 继续补齐上面的 SQL 表达式、字段值或约束组合：$notification_bootstrap$;。
+-- 数据库程序块结束。
 $notification_bootstrap$;
 -- END REMAINING NOTIFICATION BOOTSTRAP
 

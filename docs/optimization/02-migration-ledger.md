@@ -44,8 +44,17 @@ ON CONFLICT (version) DO NOTHING;
 | 重复执行 | `CREATE TABLE` 无 `IF NOT EXISTS`，会直接报错，属预期保护；不要改成静默跳过 |
 | 需要回退 | 停止服务 → 从迁移前备份恢复 → 校验关键表行数与校验和 → 重新登记台账 |
 
-## 5. 已知限制
+## 5. 隔离环境实跑记录（2026-12-15）
 
-- `preflight_v2.1.sql` 已于 2026-12-15 在 `asterway_dev` 只读执行：`agent` / `public` schema 均 `can_create=f`，迁移台账 `MISSING`；因此建表语句仍未执行，状态为 `BLOCKED`（需可写测试库或授权）。
+- 使用本机 `initdb` 新建独立集群（`.asterway-private/pgtest/data`，端口 55432，trust，`shared_preload_libraries=pg_stat_statements`），未连接或修改真实库。
+- 修复了 11 处 SQL 注释：`DO $tag$ ... $tag$` 块内注释包含结束标签，导致 `psql` 提前结束美元引用并报 `syntax error at or near "。"`；仅改注释文本，manifest 已用 `sql_manifest.py write` 更新并通过 `verify`。
+- 空库 `asterway_isolated` 按顺序执行 11 个 SQL 全部 exit=0；`preflight_v2.1.sql` 显示 `vector 0.8.0`、`public`/`agent` 与 16 张关键表全部 present。
+- 台账表建表成功，写入 11 行 `V2.1-<name>`（sha256 来自 manifest）；重复插入被 `UNIQUE(version)` 拒绝；重复执行建库 SQL 在首个 `CREATE TABLE` 报 `already exists`（预期保护）。
+- 备份恢复：`pg_dump -Fc` 353 KB，`pg_restore` 到 `asterway_restored` 成功；两侧 tables=48、ledger=11、embedding_profile=1、knowledge_chunk=0 完全一致。
+
+## 6. 已知限制
+
+- 真实库 `asterway_dev` 只读 preflight：`agent` / `public` schema 均 `can_create=f`，迁移台账仍为 `MISSING`；真实迁移未执行，需备份与书面授权。
+- 隔离库使用 postgres 超级用户，未验证受限角色（`asterway_dev`/`asterway_agent`）的授权脚本。
 - 台账表只记录版本与校验和，不记录每张表的行数快照；行数对比需在备份恢复演练时人工记录。
 - CI 中的 `sql-isolation` 任务在未配置 `ASTERWAY_KB_TEST_CONFIG` 时显式跳过并标注 SKIPPED，不视为通过。

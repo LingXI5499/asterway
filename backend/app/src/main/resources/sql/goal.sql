@@ -116,7 +116,7 @@ BEGIN
     END IF;
 -- 结束前面的条件表达式、循环或数据库程序块。
 END
--- 继续补齐上面的 SQL 表达式、字段值或约束组合：$goal_condition_upgrade$;。
+-- 数据库程序块结束。
 $goal_condition_upgrade$;
 -- 把这个字段的含义和取值规则保存为数据库说明。
 COMMENT ON COLUMN goal.completion_condition_met IS '当前未归档未完成目标是否已达标；精确条件及同事务维护由 Service 保证，不保存进度百分比';
@@ -251,7 +251,7 @@ BEGIN
     END IF;
 -- 结束前面的条件表达式、循环或数据库程序块。
 END
--- 继续补齐上面的 SQL 表达式、字段值或约束组合：$goal_history_bootstrap$;。
+-- 数据库程序块结束。
 $goal_history_bootstrap$;
 -- END REMAINING GOAL HISTORY BOOTSTRAP
 

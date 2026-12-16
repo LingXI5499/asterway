@@ -540,7 +540,7 @@ BEGIN
     END IF;
 -- 结束前面的条件表达式、循环或数据库程序块。
 END
--- 继续补齐上面的 SQL 表达式、字段值或约束组合：$agent_authorization$;。
+-- 数据库程序块结束。
 $agent_authorization$;
 -- END AGENT AUTHORIZATION
 
@@ -727,7 +727,7 @@ BEGIN
     END IF;
 -- 结束前面的条件表达式、循环或数据库程序块。
 END
--- 继续补齐上面的 SQL 表达式、字段值或约束组合：$agent_conversation_authorization$;。
+-- 数据库程序块结束。
 $agent_conversation_authorization$;
 -- END AGENT CONVERSATION AUTHORIZATION
 
@@ -1280,7 +1280,7 @@ BEGIN
     END IF;
 -- 结束前面的条件表达式、循环或数据库程序块。
 END
--- 继续补齐上面的 SQL 表达式、字段值或约束组合：$agent_memory_authorization$;。
+-- 数据库程序块结束。
 $agent_memory_authorization$;
 -- END AGENT MEMORY AUTHORIZATION
 
@@ -1731,7 +1731,7 @@ BEGIN
     END IF;
 -- 结束前面的条件表达式、循环或数据库程序块。
 END
--- 继续补齐上面的 SQL 表达式、字段值或约束组合：$agent_workflow_authorization$;。
+-- 数据库程序块结束。
 $agent_workflow_authorization$;
 -- END AGENT WORKFLOW AUTHORIZATION
 

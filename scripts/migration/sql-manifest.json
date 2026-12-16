@@ -5,8 +5,8 @@
   "files": [
     {
       "path": "backend/app/src/main/resources/sql/agent.sql",
-      "bytes": 224425,
-      "sha256": "7d02541c132de5a650e210b2d5a2337bbbd9b5a9127b2898f72c154c4a2f31a9"
+      "bytes": 224140,
+      "sha256": "2b8a9ed6e994a2f2b743a3bdbc24119355dcd236518e2f543fef66c485168c50"
     },
     {
       "path": "backend/app/src/main/resources/sql/dashboard.sql",
@@ -20,8 +20,8 @@
     },
     {
       "path": "backend/app/src/main/resources/sql/goal.sql",
-      "bytes": 21935,
-      "sha256": "c2bda810816591ba6bff9ae970cda1861f1be323c9a4e71be33775ec3eed72dd"
+      "bytes": 21801,
+      "sha256": "6ddc75cdf654c5e00591fa1eb5df881d05418ebf59ece64d5d6208d3f7473356"
     },
     {
       "path": "backend/app/src/main/resources/sql/habit.sql",
@@ -30,13 +30,13 @@
     },
     {
       "path": "backend/app/src/main/resources/sql/identity.sql",
-      "bytes": 145169,
-      "sha256": "25e3502e4cee181565bb0fcf4ebf9bf5415ec747987d7e33a9953e8cd82ba981"
+      "bytes": 145033,
+      "sha256": "f9b49df464911eed516f4a008a4d382d86aa8c21ff26da341d2d3a41751e6ac3"
     },
     {
       "path": "backend/app/src/main/resources/sql/notification.sql",
-      "bytes": 16868,
-      "sha256": "647df1c599cdd9f98727e086ee2a98f89411ab9de8007910b235929d48a5dea5"
+      "bytes": 16801,
+      "sha256": "f4406741f75fcd8dffdab93fa094149de554403613a62527c864ff260a12dcfe"
     },
     {
       "path": "backend/app/src/main/resources/sql/planning.sql",
@@ -45,8 +45,8 @@
     },
     {
       "path": "backend/app/src/main/resources/sql/stage.sql",
-      "bytes": 16525,
-      "sha256": "3f39f7216356b575d2051c7720fb8b4de691f0b68503b1d0e937929fb837e202"
+      "bytes": 16457,
+      "sha256": "8db095d1875da6a1138981c20b477ee69cf6ab2f33d47de59b3eeb4f0852257d"
     },
     {
       "path": "backend/app/src/main/resources/sql/statistics.sql",
@@ -55,8 +55,8 @@
     },
     {
       "path": "backend/app/src/main/resources/sql/task.sql",
-      "bytes": 20343,
-      "sha256": "77f147c01df4cabe00ee70eb5a2f3099336453f4d40e4a52b9f85c5689e5778a"
+      "bytes": 20276,
+      "sha256": "65580812bd88e6d3ab83063738cec62cdae1eaa1cf6cb1bd9ddcb76a96627395"
     }
   ]
 }

@@ -1463,7 +1463,7 @@ BEGIN
     END IF;
 -- 结束前面的条件表达式、循环或数据库程序块。
 END
--- 继续补齐上面的 SQL 表达式、字段值或约束组合：$execution_authorization$;。
+-- 数据库程序块结束。
 $execution_authorization$;
 -- END EXECUTION AUTHORIZATION
 
@@ -1737,7 +1737,7 @@ BEGIN
     END IF;
 -- 结束前面的条件表达式、循环或数据库程序块。
 END
--- 继续补齐上面的 SQL 表达式、字段值或约束组合：$remaining_authorization$;。
+-- 数据库程序块结束。
 $remaining_authorization$;
 -- END REMAINING AUTHORIZATION
 
