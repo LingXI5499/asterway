@@ -245,20 +245,21 @@ def _short_reason(error: Exception) -> str:
 async def _generate_once(messages: list[dict[str, str]], max_tokens: int):
 
     # 从 app.llm.client 引入 取得复用的模型客户端（get_llm_client）。
-    from app.llm.client import get_llm_client
+    from app.llm.client import get_task_client
+    from app.llm.providers import require_capability
 
     # 把执行“读取并复用当前进程的运行配置”得到的结果保存到 配置（settings）。
-    settings = get_settings()
-    # 把等待执行“调用 get_llm_client().chat.completions.create 完成创建处理”得到的结果完成后的结果交还给调用方，本函数到此结束。
-    return await get_llm_client().chat.completions.create(
+    spec = require_capability("planning", "json")
+    # 把等待执行“调用 get_task_client() 完成创建处理”得到的结果交还给调用方，本函数到此结束。
+    return await get_task_client("planning").chat.completions.create(
         # 传入模型（model），值为表达式 settings.llm_model 的结果。
-        model=settings.llm_model,
+        model=spec.model,
         # 传入消息列表（messages），值为消息列表（messages）。
         messages=messages,
         # 传入temperature，值为固定数值 0.2。
         temperature=0.2,
         # 传入最大凭据处理器（max_tokens），值为最大凭据处理器（max_tokens）。
-        max_tokens=max_tokens,
+        max_tokens=min(max_tokens, spec.max_output_tokens),
         # 传入响应格式（response_format），值为表达式 {"type": "json_object"} 的结果。
         response_format={"type": "json_object"},
     )

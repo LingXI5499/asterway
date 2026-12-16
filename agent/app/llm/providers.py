@@ -2,6 +2,8 @@
 
 保持现有 `.env` 兼容：不配置额外提供方时只有 `default`，行为与旧版一致。
 额外提供方通过 `AGENT_LLM_EXTRA_PROVIDERS`（JSON 数组）注册，密钥只在服务端读取。
+条目字段：name / base_url / api_key / model / timeout / max_output_tokens /
+context_window / max_concurrency / capabilities（stream、tools、json）。
 """
 
 import json
@@ -14,6 +16,11 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
+DEFAULT_CAPABILITIES = frozenset({'stream', 'tools', 'json'})
+KNOWN_CAPABILITIES = DEFAULT_CAPABILITIES
+DEFAULT_CONTEXT_WINDOW = 64000
+MAX_CONCURRENCY_DEFAULT = 4
+
 
 @dataclass(frozen=True)
 class ProviderSpec:
@@ -23,6 +30,12 @@ class ProviderSpec:
     model: str
     timeout: float
     max_output_tokens: int
+    context_window: int = DEFAULT_CONTEXT_WINDOW
+    max_concurrency: int = MAX_CONCURRENCY_DEFAULT
+    capabilities: frozenset[str] = DEFAULT_CAPABILITIES
+
+    def supports(self, capability: str) -> bool:
+        return capability in self.capabilities
 
 
 def _positive(value, fallback: float) -> float:
@@ -37,6 +50,14 @@ def _safe_str(value) -> str:
     return value.strip() if isinstance(value, str) else ''
 
 
+def _capabilities(value) -> frozenset[str]:
+    if not isinstance(value, list):
+        return DEFAULT_CAPABILITIES
+    selected = {item.strip().lower() for item in value if isinstance(item, str)}
+    known = selected & KNOWN_CAPABILITIES
+    return frozenset(known) if known else DEFAULT_CAPABILITIES
+
+
 def load_specs() -> dict[str, ProviderSpec]:
     """读取默认提供方与额外提供方；非法条目跳过并记录 warning，不影响启动。"""
     settings = get_settings()
@@ -48,6 +69,8 @@ def load_specs() -> dict[str, ProviderSpec]:
             model=settings.llm_model,
             timeout=settings.llm_timeout_seconds,
             max_output_tokens=settings.llm_max_output_tokens,
+            context_window=int(_positive(getattr(settings, 'llm_context_window', 0), DEFAULT_CONTEXT_WINDOW)),
+            max_concurrency=int(_positive(getattr(settings, 'llm_max_concurrency', 0), MAX_CONCURRENCY_DEFAULT)),
         )
     }
     raw = _safe_str(getattr(settings, 'llm_extra_providers', ''))
@@ -80,6 +103,9 @@ def load_specs() -> dict[str, ProviderSpec]:
             model=model,
             timeout=_positive(item.get('timeout'), settings.llm_timeout_seconds),
             max_output_tokens=int(_positive(item.get('max_output_tokens'), settings.llm_max_output_tokens)),
+            context_window=int(_positive(item.get('context_window'), DEFAULT_CONTEXT_WINDOW)),
+            max_concurrency=int(_positive(item.get('max_concurrency'), MAX_CONCURRENCY_DEFAULT)),
+            capabilities=_capabilities(item.get('capabilities')),
         )
     return specs
 
@@ -101,3 +127,19 @@ def provider_for_task(task: str) -> str:
     if isinstance(name, str) and name in load_specs():
         return name
     return 'default'
+
+
+def spec_for_task(task: str) -> ProviderSpec:
+    """返回任务实际使用的提供方配置；映射缺失时返回 default。"""
+    specs = load_specs()
+    return specs.get(provider_for_task(task)) or specs['default']
+
+
+def require_capability(task: str, capability: str) -> ProviderSpec:
+    """能力不满足时明确拒绝，不静默改用不具备能力的模型。"""
+    from app.core.errors import AgentError
+
+    spec = spec_for_task(task)
+    if not spec.supports(capability):
+        raise AgentError(422, 'LLM_CAPABILITY_UNSUPPORTED', f'当前配置的模型不支持 {capability} 能力')
+    return spec

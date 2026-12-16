@@ -40,7 +40,7 @@
 
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
-| M01 | 多 provider 抽象 | IN_PROGRESS | 本轮 | 已落地提供方注册表 `app/llm/providers.py` 与按提供方隔离/复用的客户端缓存：额外提供方由 `AGENT_LLM_EXTRA_PROVIDERS` 注册，非法条目跳过；`AGENT_LLM_TASK_PROVIDERS` 支持任务到提供方映射；4 项测试。各业务调用点仍走默认提供方，待第二家真实密钥与调用点切换 |
+| M01 | 多 provider 抽象 | PASS（mock 契约） | 本轮 | 注册表 + 任务路由（摘要/规划/复盘/记忆抽取）+ 能力校验 + 两家 provider mock 契约 10 项（流式/工具/JSON/认证/429/5xx/超时/取消）；真实双厂商冒烟与按会话固定模型（需 `conversation.model` 字段）单列 BLOCKED |
 | R03 | 向量空间 profile 隔离 | TODO | - | 需要可写测试库做 profile 回填与重建索引；当前无建表权限 |
 
 ## 批次 4：会话、上下文与长期记忆
@@ -68,7 +68,7 @@
 
 ## 下一步（续接指引）
 
-1. **M01**：注册表与客户端隔离已完成；下一步把摘要/规划/复习/记忆抽取等调用点切到 `provider_for_task(...)`，并补流式、工具调用、429/超时契约测试；必须拿到第二家真实密钥后做冒烟。
+1. **M01 剩余**：真实双厂商冒烟（需第二家密钥与预算）；按会话固定模型需 `conversation.model` 字段（schema 变更，待授权与隔离库）。
 2. **R03**：等可写测试库后，为 `embedding_profile` 回填 provider/model/revision/dimension，重建索引并双写切换；禁止在真实库直接改。
 3. **X03**：先确认记忆冲突策略（新覆盖旧/并列保留/来源标注），再改 `memory_service` 与上下文提示。
 4. **X04/X05**：先建 50–100 条中文问答标注集，比较向量、关键词、RRF 的 Recall@K；引用校验只允许来自本轮 `citations`。

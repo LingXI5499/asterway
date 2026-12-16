@@ -43,6 +43,9 @@ from app.llm.errors import classify_model_error
 # 从 app.llm.prompts.chat 引入 系统模型提示词（SYSTEM_PROMPT）。
 from app.llm.prompts.chat import SYSTEM_PROMPT
 
+# 从 app.llm.providers 引入 按任务取提供方配置（spec_for_task）。
+from app.llm.providers import spec_for_task
+
 # 从 app.schemas.chat 引入 Chat请求（ChatRequest）、Chat响应（ChatResponse）。
 from app.schemas.chat import ChatRequest, ChatResponse
 
@@ -52,28 +55,29 @@ logger = logging.getLogger(__name__)
 
 # 函数 ensure_model_configured：确认满足 模型configured（model_configured）。
 def ensure_model_configured() -> None:
-    # 检查条件 not get_settings().llm_api_key.get_secret_value() 是否成立；成立时执行缩进的分支。
-    if not get_settings().llm_api_key.get_secret_value():
+    # 按当前任务实际使用的提供方检查密钥，未配置时给出明确错误。
+    if not spec_for_task("chat").api_key.get_secret_value():
         # 中止本轮正常处理，抛出 执行“构造带 HTTP 状态码、业务错误码和可读提示的异常”得到的结果。
         raise AgentError(503, "LLM_NOT_CONFIGURED", "模型服务尚未配置，请联系管理员")
 
 
 # 函数 model_options：模型的公共参数；会话、摘要和 P1.1 单轮共用同一套配置。；接收 消息列表（messages）。
-def model_options(messages: list[dict[str, Any]]) -> dict[str, Any]:
-    # 模型的公共参数；会话、摘要和 P1.1 单轮共用同一套配置。
+def model_options(messages: list[dict[str, Any]], *, task: str = "chat") -> dict[str, Any]:
+    # 模型的公共参数；按任务选择提供方，未配置额外提供方时与旧版完全一致。
     # 把执行“读取并复用当前进程的运行配置”得到的结果保存到 配置（settings）。
     settings = get_settings()
+    spec = spec_for_task(task)
     # 声明 选项（options），类型为 dict[str, Any]；其内容为按字段名保存多个值的字典。
     options: dict[str, Any] = {
-        # 填写模型（model）字段，值为表达式 settings.llm_model 的结果。
-        "model": settings.llm_model,
+        # 填写模型（model）字段，值为当前任务所用提供方的模型 ID。
+        "model": spec.model,
         # 填写消息列表（messages）字段，值为消息列表（messages）。
         "messages": messages,
-        # 填写最大凭据处理器（max_tokens）字段，值为表达式 settings.llm_max_output_tokens 的结果。
-        "max_tokens": settings.llm_max_output_tokens,
+        # 填写最大凭据处理器（max_tokens）字段，值为当前提供方输出上限。
+        "max_tokens": spec.max_output_tokens,
     }
-    # 检查条件 settings.llm_provider.lower() == 'deepseek' 是否成立；成立时执行缩进的分支。
-    if settings.llm_provider.lower() == "deepseek":
+    # 只有默认提供方且配置为 deepseek 时才附带 thinking 开关，不假定其他厂商支持该参数。
+    if spec.name == "default" and settings.llm_provider.lower() == "deepseek":
         # 把按字段名保存多个值的字典保存到 选项extra请求正文（options['extra_body']）。
         options["extra_body"] = {"thinking": {"type": "disabled"}}
     # 把选项（options）交还给调用方，本函数到此结束。

@@ -35,7 +35,8 @@ from app.db.time import database_time
 from app.db.workspace_models import ReviewReport
 
 # 从 app.llm.client 引入 取得复用的模型客户端（get_llm_client）。
-from app.llm.client import get_llm_client
+from app.llm.client import get_task_client
+from app.llm.providers import spec_for_task
 
 # 从 app.repositories 引入 任务列表（tasks）。
 from app.repositories import background_task_repository as tasks
@@ -313,9 +314,9 @@ async def _generate(facts: dict) -> str:
         # 执行可能失败的处理；异常进入 except，finally 负责一定要执行的收尾。
         try:
             # 把等待执行“调用 get_llm_client().chat.completions.create 完成创建处理”得到的结果完成后的结果保存到 响应（response）。
-            response = await get_llm_client().chat.completions.create(
+            response = await get_task_client("review").chat.completions.create(
                 # 传入模型（model），值为表达式 settings.llm_model 的结果。
-                model=settings.llm_model,
+                model=spec_for_task("review").model,
                 # 传入temperature，值为固定数值 0.3。
                 temperature=0.3,
                 # 传入最大凭据处理器（max_tokens），值为表达式 settings.agent_review_max_output_tokens 的结果。

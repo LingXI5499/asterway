@@ -26,7 +26,7 @@ from app.db.session import Database
 from app.llm.chat_service import model_options
 
 # 从 app.llm.client 引入 取得复用的模型客户端（get_llm_client）。
-from app.llm.client import get_llm_client
+from app.llm.client import get_task_client
 
 # 从 app.llm.prompts.conversation 引入 汇总系统模型提示词（SUMMARY_SYSTEM_PROMPT）、汇总模型提示词（summary_prompt）。
 from app.llm.prompts.conversation import SUMMARY_SYSTEM_PROMPT, summary_prompt
@@ -252,7 +252,7 @@ async def _summarize(
         slots or asyncio.Semaphore(1),
     ):
         # 把等待执行“调用 get_llm_client().chat.completions.create 完成创建处理”得到的结果完成后的结果保存到 完成情况（completion）。
-        completion = await get_llm_client().chat.completions.create(
+        completion = await get_task_client("summary").chat.completions.create(
             # 继续传入或组合按表达式计算得到的值：**model_options(，完成上面尚未结束的表达式。
             **model_options(
                 [
@@ -264,8 +264,7 @@ async def _summarize(
                         # 填写内容（content）字段，值为调用 summary_prompt 完成汇总模型提示词处理。
                         "content": summary_prompt(previous_summary, transcript),
                     },
-                ]
-            )
+                ], task="summary")
         )
     # 检查条件 not completion.choices or completion.choices[0].finish_reason != 'stop' or (not completion.choices[0].message.content) 是否成立；成立时执行缩进的分支。
     if (

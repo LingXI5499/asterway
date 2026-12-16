@@ -26,7 +26,7 @@ from app.db.session import Database
 from app.llm.chat_service import model_options, safe_error
 
 # 从 app.llm.client 引入 取得复用的模型客户端（get_llm_client）。
-from app.llm.client import get_llm_client
+from app.llm.client import get_task_client
 
 # 从 app.schemas.memory 引入 长期记忆候选请求（MemoryCandidateRequest）。
 from app.schemas.memory import MemoryCandidateRequest
@@ -92,11 +92,11 @@ async def process(db: Database, task: BackgroundTask) -> None:
     # 执行可能失败的处理；异常进入 except，finally 负责一定要执行的收尾。
     try:
         # 把执行“调用 model_options 完成模型选项处理”得到的结果保存到 选项（options）。
-        options = model_options(messages)
+        options = model_options(messages, task="memory_extraction")
         # 调用 options.update 完成更新处理。
         options.update(temperature=0, max_tokens=800, response_format={"type": "json_object"})
         # 把等待执行“调用 get_llm_client().chat.completions.create 完成创建处理”得到的结果完成后的结果保存到 响应（response）。
-        response = await get_llm_client().chat.completions.create(**options)
+        response = await get_task_client("memory_extraction").chat.completions.create(**options)
     # 捕获(OpenAIError, TimeoutError)异常，执行下面的错误处理，异常对象保存为 error。
     except (OpenAIError, TimeoutError) as error:
         # 中止本轮正常处理，抛出 执行“调用 safe_error 完成把底层异常转换成脱敏的可读错误处理”得到的结果。

@@ -53,6 +53,9 @@ class Settings(BaseSettings):
     llm_extra_providers: str = ""
     # 声明 任务到提供方的映射（llm_task_providers）：JSON 对象，例如 {"summary": "qwen"}。
     llm_task_providers: str = ""
+    # 默认提供方的上下文窗口与并发上限（供能力校验和预算使用；不改变现有请求参数）。
+    llm_context_window: int = Field(default=64000, ge=1024, le=2_000_000)
+    llm_max_concurrency: int = Field(default=4, ge=1, le=64)
 
     # 声明 成长助手请求超时秒数（agent_request_timeout_seconds），类型为 float；其内容为执行“调用 Field 完成字段处理”得到的结果。
     agent_request_timeout_seconds: float = Field(default=240.0, gt=0, le=300)
