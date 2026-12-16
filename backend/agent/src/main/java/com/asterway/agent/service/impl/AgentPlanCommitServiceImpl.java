@@ -252,6 +252,7 @@ public class AgentPlanCommitServiceImpl implements AgentPlanCommitService {
         // 继续补充同一个判断或备用结果：条件 || !Set.of("CONFIRMED", "EXECUTING", "FAILED").contains(confirmed.get("run_status")) 是否成立。
         || !Set.of("CONFIRMED", "EXECUTING", "FAILED").contains(confirmed.get("run_status"))
         // 继续补充同一个判断或备用结果：当前记录版本是否符合请求要求：|| number(confirmed.get("latest_plan_version_id")) != dto.planVersionId()。
+        || confirmed.get("latest_plan_version_id") == null
         || number(confirmed.get("latest_plan_version_id")) != dto.planVersionId()
         // 继续补充同一个判断或备用结果：记录或凭据是否已经到期：|| Boolean.TRUE.equals(confirmed.get("expired"))) {。
         || Boolean.TRUE.equals(confirmed.get("expired"))) {
