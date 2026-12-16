@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Java 契约测试 | `mvn --no-transfer-progress -f backend/pom.xml test` | exit 0，13 项通过 |
 | Python 规范 | `ruff check app tests` | All checks passed |
-| Python 测试 | `pytest -q` | 112 passed，10 skipped（新增 R03 profile 7 项） |
+| Python 测试 | `pytest -q` | 112 passed，11 skipped；ruff 通过 |
 | 前端 Agent | `npm run test:agent` | 9 passed |
 | 前端规划 | `npm run test:planning` | 18 passed |
 | 前端知识库 | `npm run test:knowledge` | 9 passed |
@@ -40,11 +40,11 @@
 
 | 项 | 状态 | 原因 / 下一步 |
 | --- | --- | --- |
-| A01 真实库事务与并发 | BLOCKED | 应用角色无 `CREATEDB`、无 schema 建表权限；需可写隔离库 |
+| A01 真实库事务与并发 | PASS（隔离库集成） | `b657384`：13 单测 + 4 PostgreSQL 集成测试在独立 55432 `asterway_it_a01` + 56387 Redis 上通过 |
 | A02 迁移实跑与备份演练 | PASS（隔离库）/ 真实库待授权 | 修复 11 处美元引用块内注释标签问题；55432 独立集群空库初始化、台账 11 行 + 重复保护、备份恢复一致；真实库未执行任何 DDL |
 | D01 / D02 / X02 | BLOCKED | 数据量过小、无 `pg_stat_statements`、无固定负载 |
 | M01 多 provider | PASS（mock 契约）/ BLOCKED（真实冒烟） | 注册表、任务路由、能力校验与两家 provider mock 契约 10 项通过；真实双厂商冒烟缺密钥预算；按会话固定模型缺 schema |
-| R03 向量 profile 隔离 | IN_PROGRESS | 已实现 provider/model/dimension 标识、登记校验与知识/记忆统一过滤（7 项测试）；按行 profile 列、回填与重建索引需 schema 变更与审批，未做 |
+| R03 向量 profile 隔离 | PASS（隔离库验证）/ 真实库待迁移 | `fcd4957`：revision + 按 profile_code 存向量的两张新表 + 重建脚本，隔离库 12 个 SQL 全成功；真实库未执行 V2.2 迁移，当前 memory/knowledge storageReady=false |
 | X03 记忆冲突与来源 | TODO | 需产品确认冲突策略 |
 | X04 切片与 RRF | TODO | 需标注集评估融合收益 |
 | X05 引用与写入幻觉控制 | TODO | 需确认写操作确认链路 |

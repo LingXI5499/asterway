@@ -9,8 +9,8 @@
 
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
-| A01 | Java 核心业务测试 | IN_PROGRESS | `93d9dec` | 13 项 mock 契约测试通过；真实库事务/并发无法验证：两个应用角色均无 `CREATEDB` 与建 schema 权限，真实库验收 `BLOCKED` |
-| A02 | 迁移台账与校验 | PASS（隔离库实跑） | `42df1e4`、本轮 | 修复 11 处 `$tag$` 注释导致 `psql` 提前结束美元引用的问题并更新 manifest；独立 55432 集群空库初始化 11 个 SQL 全部成功、preflight 全 present、台账 11 行 + UNIQUE 重复保护、备份恢复到 `asterway_restored` 一致；真实库未执行任何 DDL，仍待授权 |
+| A01 | Java 核心业务测试 | PASS（隔离库集成） | `b657384` | 13 项单测 + 4 项 PostgreSQL 集成测试全部通过（并发确认只落一份业务数据并幂等、阶段写入失败回滚且保留 FAILED、过期/变更确认 409、跨用户 404）；在独立 55432 `asterway_it_a01` 库与 56387 Redis 上实跑 |
+| A02 | 迁移台账与校验 | PASS（隔离库实跑） | `42df1e4`、`fcd4957` | 修复 11 处 `$tag$` 注释；新增 V2.2 增量 `v2_2_01_embedding_spaces.sql` 并纳入 manifest（12 文件 verify 通过）；隔离库 V2.1 全部 11 个 SQL + V2.2 增量全部成功；台账 11 行 + UNIQUE 保护、备份恢复一致；真实库未执行任何 DDL |
 | A03 | CI 流水线 | PASS | `31e2150` | 5 个 job；本地等价命令全绿；分支未推送，远程未触发 |
 
 ## 批次 1：正确性、容错与一致性
@@ -41,7 +41,7 @@
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
 | M01 | 多 provider 抽象 | PASS（mock 契约） | 本轮 | 注册表 + 任务路由（摘要/规划/复盘/记忆抽取）+ 能力校验 + 两家 provider mock 契约 10 项（流式/工具/JSON/认证/429/5xx/超时/取消）；真实双厂商冒烟与按会话固定模型（需 `conversation.model` 字段）单列 BLOCKED |
-| R03 | 向量空间 profile 隔离 | IN_PROGRESS | 本轮 | 新增 `embedding_profile.py`：按 provider/model/dimension 标识 profile 并在检索前校验 `agent.embedding_profile` 登记；知识/记忆均按 profile.model + profile.dimension 过滤（补齐记忆缺 dimension 过滤）；未登记降级为关键词回退，7 项测试。按行存 profile 列、回填与重建索引需 schema 变更，仍 BLOCKED |
+| R03 | 向量空间 profile 隔离 | PASS（隔离库验证） | `fcd4957` | 新增 `revision` 列、`knowledge_chunk_vector` / `memory_vector` 按 profile_code 存向量、`reindex_embeddings.py` 按用户重建、health 检查新表；隔离库 12 个 SQL 全成功；真实库尚未执行 V2.2 迁移，当前 `/health` 的 memory/knowledge 为 false，需备份+授权后迁移并重建 |
 
 ## 批次 4：会话、上下文与长期记忆
 
@@ -64,7 +64,7 @@
 
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
-| X06 | 观测与全量回归 | IN_PROGRESS | 本轮 | 30 分钟健康/端口长稳完成：1,253 次检查 0 失败，Agent 健康 P95 7.7ms；R03 重启后 `/health` 正常、1 分钟确认 84 次 0 失败；Java 测试 exit 0，Python 112 passed/10 skipped；混合业务负载长稳与远程 CI 未做 |
+| X06 | 观测与全量回归 | IN_PROGRESS | 本轮 | Python 112 passed/11 skipped，ruff 通过；Java 13 单测 + 4 PostgreSQL 集成测试通过；前端 4 组测试 + build 通过；30 分钟健康长稳 1,253 次 0 失败 P95 7.7ms；混合业务负载长稳与远程 CI 未做 |
 
 ## 下一步（续接指引）
 
@@ -84,9 +84,9 @@
 
 | 项 | 原因 | 解锁条件 |
 | --- | --- | --- |
-| A01 真实库事务/并发 | 应用角色无 `CREATEDB`、无 schema 建表权限 | 提供可写隔离库/测试角色，或授权建库 |
-| A02 迁移实跑 | 同上；且真实库迁移需审批与备份 | 备份恢复演练 + 书面授权 |
+| A01 | Java 核心业务测试 | PASS（隔离库集成） | `b657384` | 13 项单测 + 4 项 PostgreSQL 集成测试全部通过（并发确认只落一份业务数据并幂等、阶段写入失败回滚且保留 FAILED、过期/变更确认 409、跨用户 404）；在独立 55432 `asterway_it_a01` 库与 56387 Redis 上实跑 |
+| A02 | 迁移台账与校验 | PASS（隔离库实跑） | `42df1e4`、`fcd4957` | 修复 11 处 `$tag$` 注释；新增 V2.2 增量 `v2_2_01_embedding_spaces.sql` 并纳入 manifest（12 文件 verify 通过）；隔离库 V2.1 全部 11 个 SQL + V2.2 增量全部成功；台账 11 行 + UNIQUE 保护、备份恢复一致；真实库未执行任何 DDL |
 | D01/D02/X02 | 数据量过小、无 `pg_stat_statements`、无隔离数据集 | 提供隔离库与可生成数据集的权限 |
-| R03 向量 profile | 需回填与重建索引，涉及 schema 变更 | 可写测试库 + 迁移授权 |
+| R03 | 向量空间 profile 隔离 | PASS（隔离库验证） | `fcd4957` | 新增 `revision` 列、`knowledge_chunk_vector` / `memory_vector` 按 profile_code 存向量、`reindex_embeddings.py` 按用户重建、health 检查新表；隔离库 12 个 SQL 全成功；真实库尚未执行 V2.2 迁移，当前 `/health` 的 memory/knowledge 为 false，需备份+授权后迁移并重建 |
 | M01 双厂商 | 缺第二家真实密钥与费用预算 | 提供密钥与冒烟预算 |
 | A03 远程 CI | 分支未推送 | 授权推送并观察一次运行 |
