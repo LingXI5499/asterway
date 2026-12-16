@@ -924,13 +924,17 @@ async def search_chunks_ranked(db: Database, user_id: int, query: str, limit: in
     if not knowledge_base_ids:
         return [], False
     from sqlalchemy import select
-    settings = get_settings()
+
+    from app.services.embedding_profile import current_profile, ensure_profile_registered
+
+    profile = current_profile()
     vector_failed = False
     try:
         vector = await embed_query(query)
         async with db.session() as session:
+            await ensure_profile_registered(session, profile)
             distance = KnowledgeChunk.vector_value.cosine_distance(vector)
-            result = await session.execute(select(KnowledgeChunk, distance.label('distance')).join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id).where(KnowledgeChunk.user_id == user_id, KnowledgeDocument.user_id == user_id, KnowledgeDocument.knowledge_base_id.in_(knowledge_base_ids), KnowledgeDocument.deleted_at.is_(None), KnowledgeDocument.status == 'READY', KnowledgeChunk.revision_id == KnowledgeDocument.current_revision_id, KnowledgeChunk.embedding_model == settings.embedding_model, KnowledgeChunk.embedding_dimension == 1024, KnowledgeChunk.vector_value.is_not(None)).order_by(distance, KnowledgeChunk.id).limit(limit))
+            result = await session.execute(select(KnowledgeChunk, distance.label('distance')).join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id).where(KnowledgeChunk.user_id == user_id, KnowledgeDocument.user_id == user_id, KnowledgeDocument.knowledge_base_id.in_(knowledge_base_ids), KnowledgeDocument.deleted_at.is_(None), KnowledgeDocument.status == 'READY', KnowledgeChunk.revision_id == KnowledgeDocument.current_revision_id, KnowledgeChunk.embedding_model == profile.model, KnowledgeChunk.embedding_dimension == profile.dimension, KnowledgeChunk.vector_value.is_not(None)).order_by(distance, KnowledgeChunk.id).limit(limit))
             rows = [(row, 1.0 - float(score)) for (row, score) in result if score <= 0.8]
             if rows:
                 return rows, False

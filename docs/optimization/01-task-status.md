@@ -41,7 +41,7 @@
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
 | M01 | 多 provider 抽象 | PASS（mock 契约） | 本轮 | 注册表 + 任务路由（摘要/规划/复盘/记忆抽取）+ 能力校验 + 两家 provider mock 契约 10 项（流式/工具/JSON/认证/429/5xx/超时/取消）；真实双厂商冒烟与按会话固定模型（需 `conversation.model` 字段）单列 BLOCKED |
-| R03 | 向量空间 profile 隔离 | TODO | - | 需要可写测试库做 profile 回填与重建索引；当前无建表权限 |
+| R03 | 向量空间 profile 隔离 | IN_PROGRESS | 本轮 | 新增 `embedding_profile.py`：按 provider/model/dimension 标识 profile 并在检索前校验 `agent.embedding_profile` 登记；知识/记忆均按 profile.model + profile.dimension 过滤（补齐记忆缺 dimension 过滤）；未登记降级为关键词回退，7 项测试。按行存 profile 列、回填与重建索引需 schema 变更，仍 BLOCKED |
 
 ## 批次 4：会话、上下文与长期记忆
 

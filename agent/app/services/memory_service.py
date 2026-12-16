@@ -604,16 +604,20 @@ async def context_block(
     if query:
 
         # 从 app.core.config 引入 读取运行配置（get_settings）。
-        from app.core.config import get_settings
 
         # 从 app.services.embedding_service 引入 查询向量（embed_query）。
         from app.services.embedding_service import embed_query
         # 执行可能失败的处理；异常进入 except，finally 负责一定要执行的收尾。
         try:
             # 同一轮内知识检索与记忆检索共用同一查询向量。
+            from app.services.embedding_profile import current_profile, ensure_profile_registered
+
+            profile = current_profile()
             vector = await embed_query(query)
             # 异步进入执行“调用 db.session 完成当前会话处理”得到的结果，命名为 session；退出时由上下文管理器提交、回滚或释放资源。
             async with db.session() as session:
+                # R03：profile 未登记时拒绝向量检索，交给外层降级为关键词回退。
+                await ensure_profile_registered(session, profile)
                 # 把执行“调用 MemoryEmbedding.vector_value.cosine_distance 完成cosinedistance处理”得到的结果保存到 distance。
                 distance = MemoryEmbedding.vector_value.cosine_distance(vector)
                 # 把执行“调用 list 完成列表处理”得到的结果保存到 matches。
@@ -625,7 +629,8 @@ async def context_block(
                     # 继续传入或组合判断是否为 ，完成上面尚未结束的表达式。
                     Memory.status == "CONFIRMED", Memory.deleted_at.is_(None),
                     # 继续传入或组合条件判断的结果：MemoryEmbedding.embedding_model == get_settings().embedding_model，完成上面尚未结束的表达式。
-                    MemoryEmbedding.embedding_model == get_settings().embedding_model,
+                    MemoryEmbedding.embedding_model == profile.model,
+                    MemoryEmbedding.dimension == profile.dimension,
                     # 继续传入或组合判断是否为 not，完成上面尚未结束的表达式。
                     MemoryEmbedding.vector_value.is_not(None), distance <= 0.8,
                 # 继续传入或组合调用 ).order_by 完成顺序按处理，完成上面尚未结束的表达式。
