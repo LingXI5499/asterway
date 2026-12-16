@@ -2,7 +2,7 @@
 
 - 分支：`feature/v2.2-optimization`
 - 基线提交：`7e6e16c`（main，V2.1）
-- 最后更新：2026-12-15
+- 最后更新：2026-12-16
 - 状态含义：`TODO` / `IN_PROGRESS` / `PASS` / `FAIL` / `BLOCKED` / `NOT_NEEDED`
 
 ## 批次 0：工程基线与安全保障
@@ -10,7 +10,7 @@
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
 | A01 | Java 核心业务测试 | PASS（隔离库集成） | `b657384` | 13 项单测 + 4 项 PostgreSQL 集成测试全部通过（并发确认只落一份业务数据并幂等、阶段写入失败回滚且保留 FAILED、过期/变更确认 409、跨用户 404）；在独立 55432 `asterway_it_a01` 库与 56387 Redis 上实跑 |
-| A02 | 迁移台账与校验 | PASS（隔离库实跑） | `42df1e4`、`fcd4957` | 修复 11 处 `$tag$` 注释；新增 V2.2 增量 `v2_2_01_embedding_spaces.sql` 并纳入 manifest（12 文件 verify 通过）；隔离库 V2.1 全部 11 个 SQL + V2.2 增量全部成功；台账 11 行 + UNIQUE 保护、备份恢复一致；真实库未执行任何 DDL |
+| A02 | 迁移台账与校验 | PASS（真实库已迁移） | `42df1e4`、`fcd4957` | 修复 11 处 `$tag$` 注释；新增 V2.2 增量 `v2_2_01_embedding_spaces.sql` 并纳入 manifest（12 文件 verify 通过）；2026-12-16 经用户授权完成真实库一致性备份（48.4 MB + 知识文件 130 MB）、恢复演练（47 表/4,663 行一致）、V2.2 迁移、`asterway_agent` 授权与台账登记（`V2.2-embedding_spaces`） |
 | A03 | CI 流水线 | PASS | `31e2150` | 5 个 job；本地等价命令全绿；分支未推送，远程未触发 |
 
 ## 批次 1：正确性、容错与一致性
@@ -41,7 +41,7 @@
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
 | M01 | 多 provider 抽象 | PASS（mock 契约） | 本轮 | 注册表 + 任务路由（摘要/规划/复盘/记忆抽取）+ 能力校验 + 两家 provider mock 契约 10 项（流式/工具/JSON/认证/429/5xx/超时/取消）；真实双厂商冒烟与按会话固定模型（需 `conversation.model` 字段）单列 BLOCKED |
-| R03 | 向量空间 profile 隔离 | PASS（隔离库验证） | `fcd4957` | 新增 `revision` 列、`knowledge_chunk_vector` / `memory_vector` 按 profile_code 存向量、`reindex_embeddings.py` 按用户重建、health 检查新表；隔离库 12 个 SQL 全成功；真实库尚未执行 V2.2 迁移，当前 `/health` 的 memory/knowledge 为 false，需备份+授权后迁移并重建 |
+| R03 | 向量空间 profile 隔离 | PASS（真实库已迁移，向量待重建） | `fcd4957` | 新增 `revision` 列、`knowledge_chunk_vector` / `memory_vector` 按 profile_code 存向量、`reindex_embeddings.py` 按用户重建、health 检查新表；2026-12-16 真实库执行 `v2_2_01_embedding_spaces.sql` 并授权，`/health` 的 memory/knowledge 均为 true；新向量表当前 0 行，3,465 个旧片段（3,252 条旧向量）尚未重建，当前走关键词回退，重建会调用真实 embedding 接口并产生费用，待单独确认 |
 
 ## 批次 4：会话、上下文与长期记忆
 
@@ -69,7 +69,7 @@
 ## 下一步（续接指引）
 
 1. **M01 剩余**：真实双厂商冒烟（需第二家密钥与预算）；按会话固定模型需 `conversation.model` 字段（schema 变更，待授权与隔离库）。
-2. **R03**：等可写测试库后，为 `embedding_profile` 回填 provider/model/revision/dimension，重建索引并双写切换；禁止在真实库直接改。
+2. **R03 剩余**：由用户确认费用与范围后，按用户执行 `python -m app.reindex_embeddings --user-id USER_ID --limit 100` 重建新向量表（会调用真实 embedding 接口）。
 3. **X03**：先确认记忆冲突策略（新覆盖旧/并列保留/来源标注），再改 `memory_service` 与上下文提示。
 4. **X04/X05**：先建 50–100 条中文问答标注集，比较向量、关键词、RRF 的 Recall@K；引用校验只允许来自本轮 `citations`。
 5. **X06**：补一次 30 分钟长稳（重复对话、检索、摘要）与远程 CI 运行；真实库迁移仍需备份与书面授权。
@@ -78,15 +78,14 @@
 
 - 分支 `feature/v2.2-optimization`，未推送、未合并 main。
 - 未跟踪：`Asterway_V2_系统优化执行规范.md`、`agent/agent.log`、`agent/agent.err`、两份本地分析文档（均不提交）。
-- PostgreSQL、Redis、Java(8089)、Agent(8001)、前端(5175) 当前已启动并通过健康检查；可用 `stop-all.ps1` 停止。
+- 真实库迁移备份：`.asterway-private/backups/v22-20261216-173440/`（`asterway_dev_pre_v22.dump`、`knowledge/`、`pre_counts.json`、`restore_counts.json`、`pg_hba.conf.orig`）。
+- PostgreSQL、Redis、Java(8089)、Agent(8001)、前端(5175) 当前已启动并通过健康检查（memory/knowledge 均 true）；可用 `stop-all.ps1` 停止。
 
 ## 阻塞清单
 
 | 项 | 原因 | 解锁条件 |
 | --- | --- | --- |
-| A01 | Java 核心业务测试 | PASS（隔离库集成） | `b657384` | 13 项单测 + 4 项 PostgreSQL 集成测试全部通过（并发确认只落一份业务数据并幂等、阶段写入失败回滚且保留 FAILED、过期/变更确认 409、跨用户 404）；在独立 55432 `asterway_it_a01` 库与 56387 Redis 上实跑 |
-| A02 | 迁移台账与校验 | PASS（隔离库实跑） | `42df1e4`、`fcd4957` | 修复 11 处 `$tag$` 注释；新增 V2.2 增量 `v2_2_01_embedding_spaces.sql` 并纳入 manifest（12 文件 verify 通过）；隔离库 V2.1 全部 11 个 SQL + V2.2 增量全部成功；台账 11 行 + UNIQUE 保护、备份恢复一致；真实库未执行任何 DDL |
+| R03 向量重建 | 新向量表为空（0 行）；重建 3,465 个片段需调用真实 embedding 接口并可能产生费用 | 用户确认费用与重建范围后执行 `reindex_embeddings.py` |
 | D01/D02/X02 | 数据量过小、无 `pg_stat_statements`、无隔离数据集 | 提供隔离库与可生成数据集的权限 |
-| R03 | 向量空间 profile 隔离 | PASS（隔离库验证） | `fcd4957` | 新增 `revision` 列、`knowledge_chunk_vector` / `memory_vector` 按 profile_code 存向量、`reindex_embeddings.py` 按用户重建、health 检查新表；隔离库 12 个 SQL 全成功；真实库尚未执行 V2.2 迁移，当前 `/health` 的 memory/knowledge 为 false，需备份+授权后迁移并重建 |
 | M01 双厂商 | 缺第二家真实密钥与费用预算 | 提供密钥与冒烟预算 |
 | A03 远程 CI | 分支未推送 | 授权推送并观察一次运行 |

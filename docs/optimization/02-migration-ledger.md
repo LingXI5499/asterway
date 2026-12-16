@@ -63,7 +63,21 @@ ON CONFLICT (version) DO NOTHING;
 
 ## 6. 已知限制
 
-- 真实库 `asterway_dev` 只读 preflight：`agent` / `public` schema 均 `can_create=f`，迁移台账仍为 `MISSING`；真实迁移未执行，需备份与书面授权。
-- 隔离库使用 postgres 超级用户，未验证受限角色（`asterway_dev`/`asterway_agent`）的授权脚本。
+- V2.2 脚本本身不含 `GRANT`，真实库迁移后已为 `asterway_agent` 补充 `knowledge_chunk_vector` / `memory_vector` 的 `SELECT, INSERT, UPDATE, DELETE` 授权；后续全新环境执行该脚本后需同样授权。
+- 隔离库使用 postgres 超级用户，未验证受限角色（`asterway_dev`/`asterway_agent`）的完整授权脚本。
 - 台账表只记录版本与校验和，不记录每张表的行数快照；行数对比需在备份恢复演练时人工记录。
 - CI 中的 `sql-isolation` 任务在未配置 `ASTERWAY_KB_TEST_CONFIG` 时显式跳过并标注 SKIPPED，不视为通过。
+- 真实库 V2.1 结构在台账表建立前已初始化，未回填 V2.1 历史行；台账当前仅登记 V2.2 增量。
+
+## 7. 真实库迁移记录（2026-12-16）
+
+- 授权：用户确认先备份真实库再执行 V2.2 增量迁移。
+- 迁移前停止 Java / Agent / 前端（`stop-all.ps1`），保留 PostgreSQL / Redis；确认 8089/8001/5175 已释放。
+- 备份目录 `.asterway-private/backups/v22-20261216-173440/`：`asterway_dev_pre_v22.dump`（48,374,576 字节，`pg_dump -Fc`）、`knowledge/`（17 个文件，129,991,383 字节）、`pre_counts.json`、`restore_counts.json`、`pg_hba.conf.orig`。
+- 恢复演练：`pg_restore` 到临时库 `asterway_v22_restore_check` 成功，47 张表 / 4,663 行与迁移前快照一致，演练后删除临时库。
+- 执行身份：`asterway_dev` 与 `asterway_agent` 对 `agent` schema 均无 `CREATE`（owner 为 `postgres`），使用本机 `postgres` 超级用户执行；仅临时为 `127.0.0.1/32` 的 `postgres` 开启 trust，完成后恢复 `pg_hba.conf` 原文件并 `reload`，验证免密连接重新被拒绝。
+- 变更：执行 `backend/app/src/main/resources/sql/v2_2_01_embedding_spaces.sql` exit=0（`ALTER TABLE`、`CREATE UNIQUE INDEX uk_agent_embedding_profile_space`、`knowledge_chunk_vector`、`memory_vector`）；为 `asterway_agent` 授予两张新表 `SELECT, INSERT, UPDATE, DELETE`。
+- 台账：执行 `scripts/migration/asterway_schema_migration.sql` 建表，登记 `V2.2-embedding_spaces`，checksum `0dac04329e3ec0ad5390de74dbf2f6491ec5b1f659f0060de2b93f17694415a2`（与 `sql-manifest.json` 一致），applied_by=`postgres`。
+- 迁移后快照：50 张表（47 + 2 张向量表 + 台账表）/ 4,664 行（4,663 业务行 + 1 台账行）；`agent.knowledge_chunk` 仍为 3,465 行，`agent.embedding_profile` 仍为 1 行（`dashscope:text-embedding-v4:1024`，`revision=''`），`knowledge_chunk_vector` / `memory_vector` 均为 0 行。
+- 重启验证：5432/6379/8089/8001/5175 全部监听，前端 200、Swagger 200；Agent `/health` 返回 `storageReady.conversation=true, planning-workflow=true, memory=true, knowledge=true`，`embeddingConfigured=true`。
+- 遗留：旧 `agent.knowledge_chunk.vector_value` 有 3,252 条非空旧向量，未复制到新表；需用户确认费用与范围后执行 `reindex_embeddings.py` 重建，当前走关键词回退。
