@@ -24,6 +24,7 @@ from app.core.config import get_settings
 
 # 从 app.core.errors 引入 带状态码和可读提示的 Agent 异常（AgentError）。
 from app.core.errors import AgentError
+from app.services.embedding_profile import current_profile
 
 # 应用生命周期内复用的 HTTP 客户端：避免每次向量调用都新建连接池。
 _client: httpx.AsyncClient | None = None
@@ -72,8 +73,7 @@ def embedding_request_scope():
 
 async def embed_query(text: str) -> list[float]:
     """同一请求、同一 profile、同一原文只生成一次查询向量。"""
-    settings = get_settings()
-    key = (f'{settings.embedding_model}:{settings.embedding_dimension}', text)
+    key = (current_profile().code, text)
     cache = _QUERY_CACHE.get()
     if cache is not None and key in cache:
         cached = cache[key]

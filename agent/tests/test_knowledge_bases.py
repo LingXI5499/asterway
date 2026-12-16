@@ -17,15 +17,17 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.errors import AgentError
+from app.db.embedding_models import EmbeddingProfileRow, KnowledgeChunkVector, MemoryVector
 from app.db.models import Base, ConversationTurn, KnowledgeChunk, KnowledgeDocument
 from app.db.workspace_models import KnowledgeRevision
+from app.schemas.memory import MemoryCandidateRequest
 from app.services import conversation_service as conversations
+from app.services import embedding_profile, embedding_service, memory_service, turn_service
 from app.services import knowledge_base_service as bases
 from app.services import knowledge_formats as formats
 from app.services import knowledge_revision_service as revisions
 from app.services import knowledge_service as documents
 from app.services import retrieval_service as retrieval
-from app.services import turn_service
 
 
 def test_capabilities_and_utf8_bom():
@@ -107,6 +109,10 @@ async def kbdb(tmp_path, monkeypatch):
         migration = migration.replace("agent.", config["schema"] + ".").replace("table_schema='agent'", "table_schema='" + config["schema"] + "'")
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            await conn.execute(EmbeddingProfileRow.__table__.insert(), {
+                "code": "dashscope:text-embedding-v4:1024", "provider": "DASHSCOPE",
+                "model": "text-embedding-v4", "dimension": 1024,
+            })
             raw = await conn.get_raw_connection()
             await raw.driver_connection.execute(migration)
         _initialized = True
@@ -375,3 +381,65 @@ async def test_http_library_upload_scope_and_cross_user_guards(kbdb):
         actor["id"] = foreign
         assert (await client.get("/internal/agent/knowledge", params={"knowledgeBaseId": base["id"]})).status_code == 404
         assert (await client.post("/internal/agent/knowledge", params={"fileName": "bad.txt", "knowledgeBaseId": base["id"]}, content=b"bad")).status_code == 404
+
+
+
+@pytest.mark.asyncio
+async def test_vector_spaces_coexist_without_cross_provider_or_legacy_matches(kbdb, monkeypatch):
+    db, user, _ = kbdb
+    base = await bases.save_base(db, user, "Physics", "")
+    doc, chunk_id = await searchable(db, user, base, "Specimen A is quartz.")
+    primary = embedding_profile.current_profile()
+    alternate = embedding_profile.EmbeddingProfile("OTHER", primary.model, primary.dimension, "revision-b")
+    x = [1.0, 0.0] + [0.0] * 1022
+    y = [0.0, 1.0] + [0.0] * 1022
+
+    from app.reindex_embeddings import pending
+    async def query_vector(_):
+        return x
+
+    async def index_vectors(texts):
+        return [x if embedding_profile.current_profile() == primary else y for _ in texts]
+
+    monkeypatch.setattr(documents, "embed_query", query_vector)
+    monkeypatch.setattr(documents, "embed_texts", index_vectors)
+    monkeypatch.setattr(embedding_service, "embed_query", query_vector)
+    fact = await memory_service.create_candidate(db, user, MemoryCandidateRequest(
+        kind="FACT", content="The sample is clear and crystalline."
+    ))
+    await memory_service.confirm(db, user, fact.id, fact.version)
+    async with db.session() as session:
+        session.add(EmbeddingProfileRow(code=alternate.code, provider=alternate.provider,
+            model=alternate.model, revision=alternate.revision, dimension=alternate.dimension))
+        legacy_chunk = await session.get(KnowledgeChunk, chunk_id)
+        legacy_chunk.vector_value = x
+        legacy_chunk.embedding_model = primary.model
+        legacy_chunk.embedding_dimension = primary.dimension
+
+    assert await pending(db, user, 10) == ([doc.id], [fact.id])
+    candidates, _ = await documents.search_chunks_ranked(db, user, "gemstone", 5, [int(base["id"])])
+    assert candidates == []
+    await documents.index_document(db, user, doc.id)
+    await documents.index_memory(db, user, fact.id)
+    assert await pending(db, user, 10) == ([], [])
+    hits, _ = await documents.search_chunks_ranked(db, user, "gemstone", 5, [int(base["id"])])
+    assert [row.document_id for row, _ in hits] == [doc.id]
+    assert "crystalline" in await memory_service.context_block(db, user, query="gemstone")
+
+    settings = embedding_profile.get_settings().model_copy(update={
+        "embedding_provider": alternate.provider, "embedding_revision": alternate.revision
+    })
+    monkeypatch.setattr(embedding_profile, "get_settings", lambda: settings)
+    assert await pending(db, user, 10) == ([doc.id], [fact.id])
+    await documents.index_document(db, user, doc.id)
+    await documents.index_memory(db, user, fact.id)
+    candidates, _ = await documents.search_chunks_ranked(db, user, "gemstone", 5, [int(base["id"])])
+    assert candidates == []
+    assert await memory_service.context_block(db, user, query="gemstone") is None
+    async with db.session() as session:
+        assert set(await session.scalars(select(KnowledgeChunkVector.profile_code).where(
+            KnowledgeChunkVector.chunk_id == legacy_chunk.id
+        ))) == {primary.code, alternate.code}
+        assert set(await session.scalars(select(MemoryVector.profile_code).where(
+            MemoryVector.memory_id == fact.id
+        ))) == {primary.code, alternate.code}

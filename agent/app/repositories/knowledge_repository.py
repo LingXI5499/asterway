@@ -11,6 +11,7 @@ from sqlalchemy import Select, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 # 从 app.db.models 引入 知识资料文档片段（KnowledgeChunk）、知识资料知识文档（KnowledgeDocument）。
+from app.db.embedding_models import KnowledgeChunkVector
 from app.db.models import KnowledgeChunk, KnowledgeDocument
 
 
@@ -134,7 +135,7 @@ async def all_chunks(session: AsyncSession, user_id: int, document_id: int) -> l
 # 异步函数 chunks_without_embedding：调用 chunks_without_embedding 完成文档片段列表without向量处理；接收 当前会话（session）、用户编号（user_id）、知识文档编号（document_id）、上限（limit）。
 async def chunks_without_embedding(
     # 填写当前会话（session）字段，值为表达式 AsyncSession, user_id: int, document_id: int, limit: int 的结果。
-    session: AsyncSession, user_id: int, document_id: int, limit: int
+    session: AsyncSession, user_id: int, document_id: int, limit: int, *, profile_code: str
 # 继续传入或组合表达式 ) -> list[KnowledgeChunk]: 的结果，完成上面尚未结束的表达式。
 ) -> list[KnowledgeChunk]:
     # 把等待执行“取得查询结果的第一列对象”得到的结果完成后的结果保存到 记录列表（rows）。
@@ -148,7 +149,10 @@ async def chunks_without_embedding(
             # 继续传入或组合条件判断的结果：KnowledgeChunk.document_id == document_id，完成上面尚未结束的表达式。
             KnowledgeChunk.document_id == document_id,
             # 继续传入或组合判断是否为 ，完成上面尚未结束的表达式。
-            KnowledgeChunk.embedding.is_(None),
+            ~select(KnowledgeChunkVector.chunk_id).where(
+                KnowledgeChunkVector.chunk_id == KnowledgeChunk.id,
+                KnowledgeChunkVector.profile_code == profile_code,
+            ).exists(),
             # 继续传入或组合调用 KnowledgeChunk.revision_id == select(KnowledgeDocument.current_revision_id).where 完成where处理，完成上面尚未结束的表达式。
             KnowledgeChunk.revision_id == select(KnowledgeDocument.current_revision_id).where(KnowledgeDocument.id == document_id).scalar_subquery(),
         )

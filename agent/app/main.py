@@ -89,9 +89,9 @@ async def storage_readiness(database: Database | None) -> dict[str, bool]:
         # 填写对话（conversation）字段，值为表达式 ("conversation", "conversation_turn", "conversation_message") 的结果。
         "conversation": ("conversation", "conversation_turn", "conversation_message"),
         # 填写长期记忆（memory）字段，值为表达式 ("memory", "memory_embedding") 的结果。
-        "memory": ("memory", "memory_embedding"),
+        "memory": ("memory", "memory_embedding", "memory_vector", "embedding_profile"),
         # 填写知识资料（knowledge）字段，值为表达式 ("knowledge_document", "knowledge_revision", "knowledge_chunk", "background_task") 的结果。
-        "knowledge": ("knowledge_document", "knowledge_revision", "knowledge_chunk", "background_task"),
+        "knowledge": ("knowledge_document", "knowledge_revision", "knowledge_chunk", "background_task", "knowledge_chunk_vector", "embedding_profile"),
         # 继续传入或组合表达式 "planning-workflow": ("workflow_run", "plan_version", "workflow_event", "plan_commit", "checkpoints", "checkpoint_blobs"… 的结果，完成上面尚未结束的表达式。
         "planning-workflow": ("workflow_run", "plan_version", "workflow_event", "plan_commit", "checkpoints", "checkpoint_blobs", "checkpoint_writes"),
     }

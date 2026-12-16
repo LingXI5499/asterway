@@ -27,6 +27,8 @@ from pathlib import Path
 from uuid import uuid4
 
 # 从 sqlalchemy.exc 引入 SQLAlchemy错误（SQLAlchemyError）。
+from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 
 # 从 app.core.config 引入 读取运行配置（get_settings）。
@@ -36,6 +38,7 @@ from app.core.config import get_settings
 from app.core.errors import AgentError
 
 # 从 app.db.models 引入 后台任务（BackgroundTask）、知识资料文档片段（KnowledgeChunk）、知识资料知识文档（KnowledgeDocument）、长期记忆（Memory）。
+from app.db.embedding_models import KnowledgeChunkVector, MemoryVector
 from app.db.models import BackgroundTask, KnowledgeChunk, KnowledgeDocument, Memory
 
 # 从 app.db.session 引入 数据库（Database）。
@@ -719,177 +722,98 @@ async def recover_embedding_failed(db: Database, task: BackgroundTask) -> None:
 
 # 异步函数 process_embedding：一个领取处理全部批次；每批写入前复核文档和任务领取代次。；接收 Agent 数据库访问器（db）、任务（task）。
 async def process_embedding(db: Database, task: BackgroundTask) -> None:
-    # 一个领取处理全部批次；每批写入前复核文档和任务领取代次。
-    # 把执行“读取并复用当前进程的运行配置”得到的结果保存到 配置（settings）。
-    settings = get_settings()
-    # 只要条件 True 是否成立，就继续执行下面的循环。
+    await index_document(db, task.user_id, task.ref_id, task=task)
+
+
+async def index_document(
+    db: Database, user_id: int, document_id: int, *, task: BackgroundTask | None = None,
+) -> None:
+    from app.services.embedding_profile import current_profile, ensure_profile_registered
+
+    profile = current_profile()
+    batch_size = get_settings().agent_knowledge_embedding_batch
+    async with db.session() as session:
+        await ensure_profile_registered(session, profile)
     while True:
-        # 异步进入执行“调用 db.session 完成当前会话处理”得到的结果，命名为 session；退出时由上下文管理器提交、回滚或释放资源。
         async with db.session() as session:
-            # 把等待执行“查找 知识文档（document）”得到的结果完成后的结果保存到 知识文档（document）。
-            document = await repo.find_document(session, task.user_id, task.ref_id)
-            # 检查document is None or document.status != 'READY'，即对应内容是否不存在；成立时执行缩进的分支。
+            document = await repo.find_document(session, user_id, document_id)
             if document is None or document.status != "READY":
-                # 中止本轮正常处理，抛出 执行“构造带 HTTP 状态码、业务错误码和可读提示的异常”得到的结果。
                 raise AgentError(404, "KNOWLEDGE_NOT_FOUND", "待向量化文档不存在")
-            # 等待要求满足 claim完成后再继续。
-            await task_repo.require_claim(session, task)
-            # 把等待执行“调用 repo.chunks_without_embedding 完成文档片段列表without向量处理”得到的结果完成后的结果保存到 文档片段列表（chunks）。
+            if task is not None:
+                await task_repo.require_claim(session, task)
             chunks = await repo.chunks_without_embedding(
-                # 继续传入或组合表达式 session, task.user_id, task.ref_id, settings.agent_knowledge_embedding_batch 的结果，完成上面尚未结束的表达式。
-                session, task.user_id, task.ref_id, settings.agent_knowledge_embedding_batch
+                session, user_id, document_id, batch_size, profile_code=profile.code
             )
-            # 检查条件 not chunks 是否成立；成立时执行缩进的分支。
             if not chunks:
-                # 把等待执行“按指定键或参数读取对象中的内容；未找到时使用调用中给出的备用值”得到的结果完成后的结果保存到 修订版本（revision）。
                 revision = await session.get(KnowledgeRevision, document.current_revision_id)
-                # 检查条件 revision is not None 是否成立；成立时执行缩进的分支。
                 if revision is not None:
-                    # 把固定状态或编码 READY（已就绪）保存到 修订版本中的索引状态（revision.index_status）。
                     revision.index_status = "READY"
-                    # 把空值，表示当前还没有对应内容保存到 修订版本中的错误消息（revision.error_message）。
                     revision.error_message = None
-                    # 把等待执行“调用 database_time 完成数据库时间处理”得到的结果完成后的结果保存到 修订版本中的更新时at（revision.updated_at）。
                     revision.updated_at = await database_time(session, revision)
-                # 把空值交还给调用方，本函数到此结束。
                 return
-            # 把逐项处理数据，并按这里的条件筛选或转换后收集结果保存到 texts。
-            texts = [chunk.content for chunk in chunks]
-        # 把等待执行“调用 embed_texts 完成embedtexts处理”得到的结果完成后的结果保存到 vectors。
-        vectors = await embed_texts(texts)
-        # 检查条件 len(vectors) != len(chunks) 是否成立；成立时执行缩进的分支。
+        vectors = await embed_texts([chunk.content for chunk in chunks])
         if len(vectors) != len(chunks):
-            # 中止本轮正常处理，抛出 执行“构造带 HTTP 状态码、业务错误码和可读提示的异常”得到的结果。
             raise AgentError(502, "EMBEDDING_RESULT_INVALID", "向量数量与文本数量不一致")
-        # 异步进入执行“调用 db.session 完成当前会话处理”得到的结果，命名为 session；退出时由上下文管理器提交、回滚或释放资源。
         async with db.session() as session:
-            # 把等待执行“查找 知识文档（document）”得到的结果完成后的结果保存到 知识文档（document）。
-            document = await repo.find_document(session, task.user_id, task.ref_id, for_update=True)
-            # 检查document is None or document.status != 'READY'，即对应内容是否不存在；成立时执行缩进的分支。
+            document = await repo.find_document(session, user_id, document_id, for_update=True)
             if document is None or document.status != "READY":
-                # 中止本轮正常处理，抛出 执行“构造带 HTTP 状态码、业务错误码和可读提示的异常”得到的结果。
                 raise AgentError(404, "KNOWLEDGE_NOT_FOUND", "待向量化文档不存在")
-            # 等待要求满足 claim完成后再继续。
-            await task_repo.require_claim(session, task)
-            # 从执行“调用 zip 完成zip处理”得到的结果依次取出文档片段向量（(chunk, vector)），每项执行一次下面的处理。
-            for chunk, vector in zip(chunks, vectors, strict=True):
-                # 把等待执行“按指定键或参数读取对象中的内容；未找到时使用调用中给出的备用值”得到的结果完成后的结果保存到 当前记录（row）。
-                row = await session.get(KnowledgeChunk, chunk.id)
-                # 检查row is None or row.user_id != task.user_id，即对应内容是否不存在；成立时执行缩进的分支。
-                if row is None or row.user_id != task.user_id:
-                    # 跳过当前条目，本轮剩余语句不执行，继续下一轮循环。
-                    continue
-                # 检查条件 row.revision_id != document.current_revision_id 是否成立；成立时执行缩进的分支。
-                if row.revision_id != document.current_revision_id:
-                    # 中止本轮正常处理，抛出 执行“构造带 HTTP 状态码、业务错误码和可读提示的异常”得到的结果。
-                    raise AgentError(409, "TASK_CLAIM_LOST", "文档已有新版本")
-                # 把向量（vector）保存到 当前记录中的向量值（row.vector_value）。
-                row.vector_value = vector
-                # 把向量（vector）保存到 当前记录中的向量（row.embedding）。
-                row.embedding = vector
-                # 把配置（settings）的向量模型（embedding_model）属性保存到 当前记录中的向量模型（row.embedding_model）。
-                row.embedding_model = settings.embedding_model
-                # 把执行“调用 len 完成len处理”得到的结果保存到 当前记录中的向量dimension（row.embedding_dimension）。
-                row.embedding_dimension = len(vector)
-                # 把等待执行“调用 database_time 完成数据库时间处理”得到的结果完成后的结果保存到 当前记录中的更新时at（row.updated_at）。
-                row.updated_at = await database_time(session, row)
+            if task is not None:
+                await task_repo.require_claim(session, task)
+            if any(chunk.revision_id != document.current_revision_id for chunk in chunks):
+                raise AgentError(409, "TASK_CLAIM_LOST", "文档已有新版本")
+            await session.execute(
+                insert(KnowledgeChunkVector).on_conflict_do_nothing(
+                    index_elements=["chunk_id", "profile_code"]
+                ),
+                [
+                    {"chunk_id": chunk.id, "profile_code": profile.code, "vector_value": vector}
+                    for chunk, vector in zip(chunks, vectors, strict=True)
+                ],
+            )
 
 
-# 异步函数 process_memory_embedding：调用 process_memory_embedding 完成处理过程长期记忆向量处理；接收 Agent 数据库访问器（db）、任务（task）。
 async def process_memory_embedding(db: Database, task: BackgroundTask) -> None:
-    # 把执行“读取并复用当前进程的运行配置”得到的结果保存到 配置（settings）。
-    settings = get_settings()
-    # 异步进入执行“调用 db.session 完成当前会话处理”得到的结果，命名为 session；退出时由上下文管理器提交、回滚或释放资源。
+    await index_memory(db, task.user_id, task.ref_id, task=task)
+
+
+async def index_memory(
+    db: Database, user_id: int, memory_id: int, *, task: BackgroundTask | None = None,
+) -> None:
+    from app.services.embedding_profile import current_profile, ensure_profile_registered
+
+    profile = current_profile()
     async with db.session() as session:
-        # 把等待执行“按指定键或参数读取对象中的内容；未找到时使用调用中给出的备用值”得到的结果完成后的结果保存到 长期记忆（memory）。
-        memory = await session.get(Memory, task.ref_id)
-        # 检查memory is None or memory.user_id != task.user_id or memory.deleted_at is not None，即对应内容是否不存在；成立时执行缩进的分支。
-        if memory is None or memory.user_id != task.user_id or memory.deleted_at is not None:
-            # 中止本轮正常处理，抛出 执行“构造带 HTTP 状态码、业务错误码和可读提示的异常”得到的结果。
+        memory = await session.get(Memory, memory_id)
+        if memory is None or memory.user_id != user_id or memory.deleted_at is not None:
             raise AgentError(404, "MEMORY_NOT_FOUND", "待向量化记忆不存在")
-        # 检查条件 memory.status != 'CONFIRMED' 是否成立；成立时执行缩进的分支。
         if memory.status != "CONFIRMED":
-            # 把空值交还给调用方，本函数到此结束。
             return
-        # 把长期记忆（memory）的内容（content）属性保存到 内容（content）。
+        if task is not None:
+            await task_repo.require_claim(session, task)
+        await ensure_profile_registered(session, profile)
+        if await session.get(MemoryVector, (memory_id, profile.code)) is not None:
+            return
         content = memory.content
-    # 把等待执行“调用 embed_texts 完成embedtexts处理”得到的结果完成后的结果保存到 vectors。
-    vectors = await embed_texts([content])
-    # 把从vectors中按固定数值 0取出的内容保存到 向量（vector）。
-    vector = vectors[0]
-    # 异步进入执行“调用 db.session 完成当前会话处理”得到的结果，命名为 session；退出时由上下文管理器提交、回滚或释放资源。
+    vector = (await embed_texts([content]))[0]
     async with db.session() as session:
-
-        # 从 sqlalchemy 引入 选择（select）。
-        from sqlalchemy import select
-
-        # 从 app.db.models 引入 长期记忆向量（MemoryEmbedding）。
-        from app.db.models import MemoryEmbedding
-
-        # 把等待执行“按指定键或参数读取对象中的内容；未找到时使用调用中给出的备用值”得到的结果完成后的结果保存到 长期记忆（memory）。
-        memory = await session.get(Memory, task.ref_id, with_for_update=True)
-        # 检查memory is None or memory.user_id != task.user_id or memory.deleted_at is not None or (memory.status …，即对应内容是否不存在；成立时执行缩进的分支。
+        memory = await session.get(Memory, memory_id, with_for_update=True)
         if (
-            # 继续传入或组合表达式 memory is None 的结果，完成上面尚未结束的表达式。
-            memory is None
-            # 继续补充本次调用或判断：条件判断的结果：or memory.user_id != task.user_id。
-            or memory.user_id != task.user_id
-            # 继续补充本次调用或判断：条件判断的结果：or memory.deleted_at is not None。
-            or memory.deleted_at is not None
-            # 继续补充本次调用或判断：条件判断的结果：or memory.status != "CONFIRMED"。
-            or memory.status != "CONFIRMED"
+            memory is None or memory.user_id != user_id
+            or memory.deleted_at is not None or memory.status != "CONFIRMED"
         ):
-            # 把空值交还给调用方，本函数到此结束。
             return
-        # 等待要求满足 claim完成后再继续。
-        await task_repo.require_claim(session, task)
-        # 检查条件 memory.content != content 是否成立；成立时执行缩进的分支。
+        if task is not None:
+            await task_repo.require_claim(session, task)
         if memory.content != content:
-            # 中止本轮正常处理，抛出 执行“构造带 HTTP 状态码、业务错误码和可读提示的异常”得到的结果。
             raise AgentError(409, "TASK_CLAIM_LOST", "记忆已修改，等待重新向量化")
-        # 把等待执行“取得查询结果中的一个值”得到的结果完成后的结果保存到 existing。
-        existing = await session.scalar(
-            # 继续传入或组合调用 select(MemoryEmbedding).where 完成where处理，完成上面尚未结束的表达式。
-            select(MemoryEmbedding).where(
-                # 继续传入或组合条件判断的结果：MemoryEmbedding.memory_id == task.ref_id, MemoryEmbedding.user_id == task.user_id，完成上面尚未结束的表达式。
-                MemoryEmbedding.memory_id == task.ref_id, MemoryEmbedding.user_id == task.user_id
-            )
+        await session.execute(
+            insert(MemoryVector)
+            .values(memory_id=memory.id, profile_code=profile.code, vector_value=vector)
+            .on_conflict_do_nothing(index_elements=["memory_id", "profile_code"])
         )
-        # 检查existing is None，即对应内容是否不存在；成立时执行缩进的分支。
-        if existing is None:
-            # 加入集合或登记一条待保存记录。
-            session.add(
-                # 继续传入或组合调用 MemoryEmbedding 完成长期记忆向量处理，完成上面尚未结束的表达式。
-                MemoryEmbedding(
-                    # 传入长期记忆编号（memory_id），值为表达式 task.ref_id 的结果。
-                    memory_id=task.ref_id,
-                    # 传入用户编号（user_id），值为表达式 task.user_id 的结果。
-                    user_id=task.user_id,
-                    # 传入向量模型（embedding_model），值为表达式 settings.embedding_model 的结果。
-                    embedding_model=settings.embedding_model,
-                    # 传入dimension，值为集合或文字的长度。
-                    dimension=len(vector),
-                    # 传入向量（embedding），值为向量（vector）。
-                    embedding=vector,
-                    # 传入向量值（vector_value），值为向量（vector）。
-                    vector_value=vector,
-                )
-            )
-        # 前面的条件不满足时，按这里的条件或备用分支继续处理。
-        else:
-            # 把配置（settings）的向量模型（embedding_model）属性保存到 existing中的向量模型（existing.embedding_model）。
-            existing.embedding_model = settings.embedding_model
-            # 把执行“调用 len 完成len处理”得到的结果保存到 existing中的dimension（existing.dimension）。
-            existing.dimension = len(vector)
-            # 把向量（vector）保存到 existing中的向量（existing.embedding）。
-            existing.embedding = vector
-            # 把向量（vector）保存到 existing中的向量值（existing.vector_value）。
-            existing.vector_value = vector
-            # 把等待执行“调用 database_time 完成数据库时间处理”得到的结果完成后的结果保存到 existing中的更新时at（existing.updated_at）。
-            existing.updated_at = await database_time(session, existing)
 
 
-# 中文连续片段与英文词；先在疑问/功能词处切段，再对长段补二元词。
 _CJK_RUN = re.compile(r'[\u4e00-\u9fff]+')
 _WORD_RUN = re.compile(r'[A-Za-z0-9_]{2,}')
 _TERM_SPLITTERS = ('用什么', '什么', '怎么', '如何', '哪些', '哪个', '是否', '可以', '需要', '我的', '我们', '请问', '帮我')
@@ -923,8 +847,6 @@ def keyword_terms(query: str, *, limit: int = 10) -> list[str]:
 async def search_chunks_ranked(db: Database, user_id: int, query: str, limit: int, knowledge_base_ids: list[int] | None = None) -> tuple[list[tuple[KnowledgeChunk, float]], bool]:
     if not knowledge_base_ids:
         return [], False
-    from sqlalchemy import select
-
     from app.services.embedding_profile import current_profile, ensure_profile_registered
 
     profile = current_profile()
@@ -933,8 +855,23 @@ async def search_chunks_ranked(db: Database, user_id: int, query: str, limit: in
         vector = await embed_query(query)
         async with db.session() as session:
             await ensure_profile_registered(session, profile)
-            distance = KnowledgeChunk.vector_value.cosine_distance(vector)
-            result = await session.execute(select(KnowledgeChunk, distance.label('distance')).join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id).where(KnowledgeChunk.user_id == user_id, KnowledgeDocument.user_id == user_id, KnowledgeDocument.knowledge_base_id.in_(knowledge_base_ids), KnowledgeDocument.deleted_at.is_(None), KnowledgeDocument.status == 'READY', KnowledgeChunk.revision_id == KnowledgeDocument.current_revision_id, KnowledgeChunk.embedding_model == profile.model, KnowledgeChunk.embedding_dimension == profile.dimension, KnowledgeChunk.vector_value.is_not(None)).order_by(distance, KnowledgeChunk.id).limit(limit))
+            distance = KnowledgeChunkVector.vector_value.cosine_distance(vector)
+            result = await session.execute(
+                select(KnowledgeChunk, distance.label("distance"))
+                .join(KnowledgeChunkVector, KnowledgeChunkVector.chunk_id == KnowledgeChunk.id)
+                .join(KnowledgeDocument, KnowledgeDocument.id == KnowledgeChunk.document_id)
+                .where(
+                    KnowledgeChunk.user_id == user_id,
+                    KnowledgeDocument.user_id == user_id,
+                    KnowledgeDocument.knowledge_base_id.in_(knowledge_base_ids),
+                    KnowledgeDocument.deleted_at.is_(None),
+                    KnowledgeDocument.status == "READY",
+                    KnowledgeChunk.revision_id == KnowledgeDocument.current_revision_id,
+                    KnowledgeChunkVector.profile_code == profile.code,
+                )
+                .order_by(distance, KnowledgeChunk.id)
+                .limit(limit)
+            )
             rows = [(row, 1.0 - float(score)) for (row, score) in result if score <= 0.8]
             if rows:
                 return rows, False

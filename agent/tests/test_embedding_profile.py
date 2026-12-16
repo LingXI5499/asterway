@@ -63,32 +63,25 @@ def test_provider_defaults_when_missing_or_blank(monkeypatch) -> None:
     assert current_profile().code == 'dashscope:text-embedding-v4:1024'
 
 
-class _Result:
-    def __init__(self, row):
-        self._row = row
-
-    def first(self):
-        return self._row
-
-
 class _Session:
     def __init__(self, row=None, error=None):
         self.row = row
         self.error = error
         self.calls = []
 
-    async def execute(self, statement, params):
-        self.calls.append((str(statement), params))
+    async def scalar(self, statement):
+        self.calls.append(statement.compile().params)
         if self.error is not None:
             raise self.error
-        return _Result(self.row)
+        return self.row
 
 
 @pytest.mark.asyncio
 async def test_ensure_profile_registered_passes_for_registered_profile() -> None:
-    session = _Session(row=(1,))
-    await ensure_profile_registered(session, EmbeddingProfile('DASHSCOPE', 'text-embedding-v4', 1024))
-    assert session.calls[0][1] == {'provider': 'DASHSCOPE', 'model': 'text-embedding-v4', 'dimension': 1024}
+    profile = EmbeddingProfile('DASHSCOPE', 'text-embedding-v4', 1024)
+    session = _Session(row=profile.code)
+    await ensure_profile_registered(session, profile)
+    assert set(session.calls[0].values()) == {profile.code, 'dashscope', profile.model, 1024, ''}
 
 
 @pytest.mark.asyncio

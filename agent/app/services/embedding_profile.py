@@ -1,19 +1,16 @@
-"""R03：向量空间 profile 标识与登记校验。
+"""Identifies a registered vector space independently of the chat model."""
 
-向量的身份由 provider/model/dimension 共同决定（model 名称已包含版本，如 text-embedding-v4）。
-- 写入与检索都从 `current_profile()` 取同一份标识，不再在查询里硬编码模型名称或 1024 维。
-- 检索前要求该 profile 已登记在 `agent.embedding_profile`；未登记（例如只改了 provider 但
-  没有重建索引）时拒绝向量检索并交由关键词回退，不推测旧向量身份、不混用不同向量空间。
-- 不修改数据库结构，不自动回填或重建索引。
-"""
-
+import hashlib
+import json
 from dataclasses import dataclass
 
-from sqlalchemy import text
+from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.errors import AgentError
+from app.db.embedding_models import EmbeddingProfileRow
 
 
 @dataclass(frozen=True)
@@ -21,40 +18,39 @@ class EmbeddingProfile:
     provider: str
     model: str
     dimension: int
+    revision: str = ""
 
     @property
     def code(self) -> str:
-        return f'{self.provider.lower()}:{self.model}:{self.dimension}'
+        identity = (self.provider.lower(), self.model, self.revision, self.dimension)
+        if identity == ("dashscope", "text-embedding-v4", "", 1024):
+            return "dashscope:text-embedding-v4:1024"
+        return "v2:" + hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
 def current_profile() -> EmbeddingProfile:
     settings = get_settings()
-    provider = (getattr(settings, 'embedding_provider', '') or 'DASHSCOPE').strip() or 'DASHSCOPE'
-    return EmbeddingProfile(provider=provider, model=settings.embedding_model, dimension=settings.embedding_dimension)
+    provider = (getattr(settings, "embedding_provider", "") or "").strip() or "DASHSCOPE"
+    revision = getattr(settings, "embedding_revision", "").strip()
+    return EmbeddingProfile(provider, settings.embedding_model, settings.embedding_dimension, revision)
 
 
 def profile_unregistered() -> AgentError:
-    return AgentError(409, 'EMBEDDING_PROFILE_UNREGISTERED', '当前向量配置尚未登记，旧向量需要重建后才能检索')
+    return AgentError(409, "EMBEDDING_PROFILE_UNREGISTERED", "当前向量配置尚未登记，需要登记并重建向量")
 
 
-async def ensure_profile_registered(session, profile: EmbeddingProfile) -> None:
-    """profile 未在 agent.embedding_profile 登记时拒绝向量检索（标记待重建，不推测身份）。"""
+async def ensure_profile_registered(session: AsyncSession, profile: EmbeddingProfile) -> None:
     try:
-        row = (
-            await session.execute(
-                text(
-                    'SELECT 1 FROM agent.embedding_profile '
-                    'WHERE lower(provider) = lower(:provider) AND model = :model AND dimension = :dimension LIMIT 1'
-                ),
-                {'provider': profile.provider, 'model': profile.model, 'dimension': profile.dimension},
+        code = await session.scalar(
+            select(EmbeddingProfileRow.code).where(
+                EmbeddingProfileRow.code == profile.code,
+                func.lower(EmbeddingProfileRow.provider) == profile.provider.lower(),
+                EmbeddingProfileRow.model == profile.model,
+                EmbeddingProfileRow.revision == profile.revision,
+                EmbeddingProfileRow.dimension == profile.dimension,
             )
-        ).first()
+        )
     except SQLAlchemyError as error:
         raise profile_unregistered() from error
-    if row is None:
+    if code is None:
         raise profile_unregistered()
-
-
-def pending_rebuild_reason(profile: EmbeddingProfile) -> str:
-    """用于状态说明：该 profile 对应的旧向量需要重建（不修改数据）。"""
-    return f'profile={profile.code} unregistered'

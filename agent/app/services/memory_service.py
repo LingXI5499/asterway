@@ -23,6 +23,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from app.core.errors import AgentError
 
 # 从 app.db.models 引入 对话（Conversation）、对话本轮对话（ConversationTurn）、长期记忆（Memory）、长期记忆向量（MemoryEmbedding）。
+from app.db.embedding_models import MemoryVector
 from app.db.models import Conversation, ConversationTurn, Memory, MemoryEmbedding
 
 # 从 app.db.session 引入 数据库（Database）。
@@ -358,6 +359,7 @@ async def update_content(
             raise AgentError(409, "MEMORY_DUPLICATE", "已存在相同内容的记忆") from error
         # 检查条件 row.status == 'CONFIRMED' 是否成立；成立时执行缩进的分支。
         if row.status == "CONFIRMED":
+            await session.execute(sql_delete(MemoryVector).where(MemoryVector.memory_id == row.id))
             # 等待执行传入的数据库语句并取得结果完成后再继续。
             await session.execute(
                 # 继续传入或组合调用 sql_delete(MemoryEmbedding).where 完成where处理，完成上面尚未结束的表达式。
@@ -618,23 +620,14 @@ async def context_block(
             async with db.session() as session:
                 # R03：profile 未登记时拒绝向量检索，交给外层降级为关键词回退。
                 await ensure_profile_registered(session, profile)
-                # 把执行“调用 MemoryEmbedding.vector_value.cosine_distance 完成cosinedistance处理”得到的结果保存到 distance。
-                distance = MemoryEmbedding.vector_value.cosine_distance(vector)
-                # 把执行“调用 list 完成列表处理”得到的结果保存到 matches。
-                matches = list(await session.scalars(select(Memory).join(
-                    # 继续传入或组合调用 MemoryEmbedding, MemoryEmbedding.memory_id == Memory.id).where 完成where处理，完成上面尚未结束的表达式。
-                    MemoryEmbedding, MemoryEmbedding.memory_id == Memory.id).where(
-                    # 继续传入或组合条件判断的结果：Memory.user_id == user_id, MemoryEmbedding.user_id == user_id，完成上面尚未结束的表达式。
-                    Memory.user_id == user_id, MemoryEmbedding.user_id == user_id,
-                    # 继续传入或组合判断是否为 ，完成上面尚未结束的表达式。
-                    Memory.status == "CONFIRMED", Memory.deleted_at.is_(None),
-                    # 继续传入或组合条件判断的结果：MemoryEmbedding.embedding_model == get_settings().embedding_model，完成上面尚未结束的表达式。
-                    MemoryEmbedding.embedding_model == profile.model,
-                    MemoryEmbedding.dimension == profile.dimension,
-                    # 继续传入或组合判断是否为 not，完成上面尚未结束的表达式。
-                    MemoryEmbedding.vector_value.is_not(None), distance <= 0.8,
-                # 继续传入或组合调用 ).order_by 完成顺序按处理，完成上面尚未结束的表达式。
-                ).order_by(distance, Memory.id).limit(10)))
+                distance = MemoryVector.vector_value.cosine_distance(vector)
+                matches = list(await session.scalars(
+                    select(Memory).join(MemoryVector, MemoryVector.memory_id == Memory.id).where(
+                        Memory.user_id == user_id, Memory.status == "CONFIRMED",
+                        Memory.deleted_at.is_(None), MemoryVector.profile_code == profile.code,
+                        distance <= 0.8,
+                    ).order_by(distance, Memory.id).limit(10)
+                ))
             # 语义命中优先；无命中时用关键词回退，并区分“无匹配”与“降级”。
             rows, retrieval = _select_context_rows(rows, matches, query)
         # 向量服务或数据库异常时降级，不让记忆检索拖垮整轮对话。

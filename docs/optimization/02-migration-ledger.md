@@ -27,6 +27,15 @@ ON CONFLICT (version) DO NOTHING;
 
 6. 版本号只追加：修复用 `V2.1.1-fix1` 这类新版本，禁止修改历史行。
 
+
+### V2.2 增量顺序与向量重建
+
+- 在已有 V2.1 库执行 `v2_2_01_embedding_spaces.sql`，全新库在 11 份 V2.1 SQL 后执行该文件。应用角色需要读取 `agent.embedding_profile`，对 `knowledge_chunk_vector` 和 `memory_vector` 具有查询、新增权限，修改记忆的角色还需要删除 `memory_vector` 的权限。替换或删除片段由外键联动。
+- 台账 v2 以 LF 归一化后计算 SHA-256，Windows 和 Linux 得到同一结果。已有 v1 迁移记录使用当时的原始字节校验和，作为历史记录保留。增量脚本可重跑，版本台账仍应验证校验和并只登记一次。
+- 使用目标环境的 1024 维向量配置注册 `EmbeddingProfile` 的 `code/provider/model/revision/dimension`。在独立 Agent 进程通过 `python -c "from app.services.embedding_profile import current_profile; print(current_profile(), current_profile().code)"` 查看登记字段。默认 DashScope V4 profile 已登记。
+- 在 Agent 目录用目标向量配置运行 `python -m app.reindex_embeddings --user-id USER_ID --limit 100`。同一 profile 可重跑，已有向量被跳过。输出待处理数归零后，对目标配置测召回，再切换在线 Agent 的向量配置。两套向量可并存，回退时恢复之前的配置。未登记来源的历史向量保留在原表，新检索会使用已登记向量及关键词回退。
+- 重建会向配置的向量接口发送当前知识片段与已确认记忆，并可能产生费用。按现有数据与密钥审批流程运行。若只回退应用，保留新增表和台账即可；完整回退至 V2.1 使用一致性备份。
+
 ## 3. 前置条件
 
 - PostgreSQL 17，数据库编码 UTF-8。

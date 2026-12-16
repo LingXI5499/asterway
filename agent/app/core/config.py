@@ -128,6 +128,7 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-v4"
     # 向量提供方（与 embedding_profile.provider 对应，用于 R03 向量空间 profile 校验）。
     embedding_provider: str = "DASHSCOPE"
+    embedding_revision: str = Field(default="", max_length=100)
     # 声明 向量dimension（embedding_dimension），类型为 int；其内容为执行“调用 Field 完成字段处理”得到的结果。
     embedding_dimension: int = Field(default=1024, ge=1024, le=1024)
     # 声明 向量接口键（embedding_api_key），类型为 SecretStr；其内容为执行“调用 SecretStr 完成默认显示时隐藏实际内容的私密文字类型处理”得到的结果。

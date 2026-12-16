@@ -79,6 +79,7 @@ Pop-Location
 - PostgreSQL 需要建立业务数据库、Java 登录角色和独立 Agent 登录角色。两种角色使用各自密码，Java 和 Agent 连接同一个数据库。
 - SQL 集中在 `backend/app/src/main/resources/sql/`。新库按 `identity → goal → stage → task → planning → execution → habit → notification → dashboard → statistics → agent` 顺序人工初始化；按各 SQL 和阶段说明配置角色、权限、菜单的启用状态。
 - `agent.sql` 包含会话、知识文档、不可变版本、向量索引、工作流检查点和多知识库增量段。需要提前安装 pgvector，并由有权限的数据库维护者执行 SQL。
+- V2.2 部署前按[迁移台账](docs/optimization/02-migration-ledger.md)执行增量 SQL。历史向量来源未登记时由关键词检索提供资料，可按用户重建向量后切换配置。
 - Java 角色访问成长与账户业务表，并按现有提交契约访问方案相关对象；Agent 使用受限角色访问 `agent` schema。新知识库需要主体表的查询／新增／更新权限、会话关联表的查询／新增／更新／删除权限，以及知识库序列的使用权限。不要让应用使用数据库超级用户。
 - 已有数据库先备份，再按缺少的增量段更新。**从 V2.0 升级 V2.1 时，重点执行 `ASTERWAY_KNOWLEDGE_BASES_BEGIN` 标记对应的独立事务段及上述新增对象授权，不需要重建原有资料。**迁移会将旧资料放入各用户的默认知识库，并保留旧会话范围。
 

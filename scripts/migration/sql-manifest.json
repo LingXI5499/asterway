@@ -1,62 +1,68 @@
 {
-  "manifestVersion": 1,
+  "manifestVersion": 2,
   "algorithm": "sha256",
+  "lineEndings": "LF",
   "note": "迁移 SQL 变更必须先评审，再用 write 更新台账；verify 在 CI 中检测漂移。",
   "files": [
     {
       "path": "backend/app/src/main/resources/sql/agent.sql",
-      "bytes": 224140,
-      "sha256": "2b8a9ed6e994a2f2b743a3bdbc24119355dcd236518e2f543fef66c485168c50"
+      "bytes": 221523,
+      "sha256": "b3fb0f28466edef120f72853b54c6043277bc939a2a718df2c38810c944c87d7"
     },
     {
       "path": "backend/app/src/main/resources/sql/dashboard.sql",
-      "bytes": 18222,
-      "sha256": "a941c65d9b8f91040ad049c65583f80fbe45d062b21b03c190ae6b94a7664e35"
+      "bytes": 17975,
+      "sha256": "00004bd68198eded9a2364d2e65bf8dd52a9d71f023117d087a4f49f066eb8d5"
     },
     {
       "path": "backend/app/src/main/resources/sql/execution.sql",
-      "bytes": 19477,
-      "sha256": "5dc78c8c614822b82653f9ddca8d04d9a66ba4b1d0682306fcf709ffd290bc7a"
+      "bytes": 19253,
+      "sha256": "c765ec68f895b31c9a2fdd84fcf533300715e3807fc122a572ea12c8c0f58fbf"
     },
     {
       "path": "backend/app/src/main/resources/sql/goal.sql",
-      "bytes": 21801,
-      "sha256": "6ddc75cdf654c5e00591fa1eb5df881d05418ebf59ece64d5d6208d3f7473356"
+      "bytes": 21544,
+      "sha256": "c79688bdf071acaa6a46fd409204a4905dff5ed2582afe8b2875076e7fbcd925"
     },
     {
       "path": "backend/app/src/main/resources/sql/habit.sql",
-      "bytes": 29300,
-      "sha256": "e3715bc2803332d9aff31da9220cb736dad2824753f5294ccf80f0e51d39a526"
+      "bytes": 28991,
+      "sha256": "ba4bc11b5bb53dcb26f184fa563857161f134116f031aeaa9ce0baaae8fe4cdd"
     },
     {
       "path": "backend/app/src/main/resources/sql/identity.sql",
-      "bytes": 145033,
-      "sha256": "f9b49df464911eed516f4a008a4d382d86aa8c21ff26da341d2d3a41751e6ac3"
+      "bytes": 143290,
+      "sha256": "93a8916af5eeff1583fe0cf04a1040adc84a358ee44a4520914603bdb5fe3919"
     },
     {
       "path": "backend/app/src/main/resources/sql/notification.sql",
-      "bytes": 16801,
-      "sha256": "f4406741f75fcd8dffdab93fa094149de554403613a62527c864ff260a12dcfe"
+      "bytes": 16604,
+      "sha256": "3a98d0fefa4952de1a5f15f664a6cd782e941b79f5b622b68aa9561abd37af41"
     },
     {
       "path": "backend/app/src/main/resources/sql/planning.sql",
-      "bytes": 14020,
-      "sha256": "14b572b41d66377fb383d4489652b33b1e4cd9c34e2e102ff5127b970dedd30f"
+      "bytes": 13857,
+      "sha256": "17da31f4d3b6d1e3529bb5e4aee23f221755c66df23b47942a6c2081d6be6cab"
     },
     {
       "path": "backend/app/src/main/resources/sql/stage.sql",
-      "bytes": 16457,
-      "sha256": "8db095d1875da6a1138981c20b477ee69cf6ab2f33d47de59b3eeb4f0852257d"
+      "bytes": 16267,
+      "sha256": "fe948c1898a9549f086a0617472d0d36b3cdd6879eb94cae9ed8598d52c9de40"
     },
     {
       "path": "backend/app/src/main/resources/sql/statistics.sql",
-      "bytes": 29175,
-      "sha256": "86a3aee667097b213f5ed751053538e1b2bc1adfc86a642137a89309c248e909"
+      "bytes": 28783,
+      "sha256": "f3f149a8e33d18085dc7967d28253e34272cd759fa18139b3a4b5dd7c1955594"
     },
     {
       "path": "backend/app/src/main/resources/sql/task.sql",
-      "bytes": 20276,
-      "sha256": "65580812bd88e6d3ab83063738cec62cdae1eaa1cf6cb1bd9ddcb76a96627395"
+      "bytes": 20045,
+      "sha256": "0ef4670c389e84c6796ad79c8f243c74ef069bf8ffc0d78fa6feff6774945956"
+    },
+    {
+      "path": "backend/app/src/main/resources/sql/v2_2_01_embedding_spaces.sql",
+      "bytes": 1173,
+      "sha256": "0dac04329e3ec0ad5390de74dbf2f6491ec5b1f659f0060de2b93f17694415a2"
     }
   ]
 }

@@ -16,7 +16,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SQL_DIR = REPO_ROOT / "backend" / "app" / "src" / "main" / "resources" / "sql"
 MANIFEST_PATH = Path(__file__).resolve().parent / "sql-manifest.json"
-MANIFEST_VERSION = 1
+MANIFEST_VERSION = 2
 
 
 def collect_sql_files() -> list[Path]:
@@ -25,27 +25,21 @@ def collect_sql_files() -> list[Path]:
     return sorted(path for path in SQL_DIR.glob("*.sql") if path.is_file())
 
 
-def sha256_of(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
-
-
 def build_manifest() -> dict:
     files = []
     for path in collect_sql_files():
+        content = path.read_bytes().replace(b"\r\n", b"\n")
         files.append(
             {
                 "path": path.relative_to(REPO_ROOT).as_posix(),
-                "bytes": path.stat().st_size,
-                "sha256": sha256_of(path),
+                "bytes": len(content),
+                "sha256": hashlib.sha256(content).hexdigest(),
             }
         )
     return {
         "manifestVersion": MANIFEST_VERSION,
         "algorithm": "sha256",
+        "lineEndings": "LF",
         "note": "迁移 SQL 变更必须先评审，再用 write 更新台账；verify 在 CI 中检测漂移。",
         "files": files,
     }
@@ -60,14 +54,18 @@ def load_manifest() -> dict:
 def cmd_write() -> int:
     manifest = build_manifest()
     MANIFEST_PATH.write_text(
-        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
     )
     print(f"已写入 {MANIFEST_PATH}，共 {len(manifest['files'])} 个 SQL 文件")
     return 0
 
 
 def cmd_verify() -> int:
-    expected = {item["path"]: item for item in load_manifest().get("files", [])}
+    manifest = load_manifest()
+    if manifest.get("manifestVersion") != MANIFEST_VERSION or manifest.get("lineEndings") != "LF":
+        print("迁移 SQL 台账格式不匹配，请在评审后重新生成。")
+        return 1
+    expected = {item["path"]: item for item in manifest["files"]}
     actual = {item["path"]: item for item in build_manifest()["files"]}
 
     missing = sorted(set(expected) - set(actual))
