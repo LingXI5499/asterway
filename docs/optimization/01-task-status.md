@@ -64,7 +64,7 @@
 
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
-| X06 | 观测与全量回归 | IN_PROGRESS | `acc6c7d` | 本轮回归：Java 13、Python 95 passed/10 skipped、前端 40、build 成功；新增 3 分钟稳定性冒烟 `scripts/soak-test.ps1`，252 次检查 0 失败，Agent 健康 P95 8.4ms；仍未做 30–60 分钟长稳与远程 CI，详见 `03-final-acceptance.md` |
+| X06 | 观测与全量回归 | IN_PROGRESS | 本轮 | 30 分钟健康/端口长稳完成：1,253 次检查 0 失败，Agent 健康 P95 7.7ms；R03 重启后 `/health` 正常、1 分钟确认 84 次 0 失败；Java 测试 exit 0，Python 112 passed/10 skipped；混合业务负载长稳与远程 CI 未做 |
 
 ## 下一步（续接指引）
 
