@@ -41,7 +41,7 @@
 | ID | 任务 | 状态 | 提交 | 说明 |
 | --- | --- | --- | --- | --- |
 | M01 | 多 provider 抽象 | PASS（mock 契约） | 本轮 | 注册表 + 任务路由（摘要/规划/复盘/记忆抽取）+ 能力校验 + 两家 provider mock 契约 10 项（流式/工具/JSON/认证/429/5xx/超时/取消）；真实双厂商冒烟与按会话固定模型（需 `conversation.model` 字段）单列 BLOCKED |
-| R03 | 向量空间 profile 隔离 | PASS（真实库已迁移，向量待重建） | `fcd4957` | 新增 `revision` 列、`knowledge_chunk_vector` / `memory_vector` 按 profile_code 存向量、`reindex_embeddings.py` 按用户重建、health 检查新表；2026-12-16 真实库执行 `v2_2_01_embedding_spaces.sql` 并授权，`/health` 的 memory/knowledge 均为 true；新向量表当前 0 行，3,465 个旧片段（3,252 条旧向量）尚未重建，当前走关键词回退，重建会调用真实 embedding 接口并产生费用，待单独确认 |
+| R03 | 向量空间 profile 隔离 | PASS（真实库已迁移并重建） | `fcd4957` | 新增 `revision` 列、`knowledge_chunk_vector` / `memory_vector` 按 profile_code 存向量、`reindex_embeddings.py` 按用户重建、health 检查新表；2026-12-16 真实库执行 `v2_2_01_embedding_spaces.sql` 并授权；随后按用户授权运行重建（user 3，17 篇文档 / 3,465 片段），`knowledge_chunk_vector` 3,465 行全部为 `dashscope:text-embedding-v4:1024`（1024 维），缺失 0；记忆表 0 条、`memory_vector` 0 行；实测检索 `vector_failed=false`、命中 3 条，`/health` 的 memory/knowledge 均为 true |
 
 ## 批次 4：会话、上下文与长期记忆
 
@@ -69,7 +69,7 @@
 ## 下一步（续接指引）
 
 1. **M01 剩余**：真实双厂商冒烟（需第二家密钥与预算）；按会话固定模型需 `conversation.model` 字段（schema 变更，待授权与隔离库）。
-2. **R03 剩余**：由用户确认费用与范围后，按用户执行 `python -m app.reindex_embeddings --user-id USER_ID --limit 100` 重建新向量表（会调用真实 embedding 接口）。
+2. **R03 已完成**：真实库 V2.2 迁移与 3,465 片段向量重建（user 3，17 篇文档）已完成，待重建数为 0；当前 `memory` 表无确认记忆，若后续新增已确认记忆需由后台任务或重新运行重建补向量。
 3. **X03**：先确认记忆冲突策略（新覆盖旧/并列保留/来源标注），再改 `memory_service` 与上下文提示。
 4. **X04/X05**：先建 50–100 条中文问答标注集，比较向量、关键词、RRF 的 Recall@K；引用校验只允许来自本轮 `citations`。
 5. **X06**：补一次 30 分钟长稳（重复对话、检索、摘要）与远程 CI 运行；真实库迁移仍需备份与书面授权。
@@ -79,13 +79,12 @@
 - 分支 `feature/v2.2-optimization`，未推送、未合并 main。
 - 未跟踪：`Asterway_V2_系统优化执行规范.md`、`agent/agent.log`、`agent/agent.err`、两份本地分析文档（均不提交）。
 - 真实库迁移备份：`.asterway-private/backups/v22-20261216-173440/`（`asterway_dev_pre_v22.dump`、`knowledge/`、`pre_counts.json`、`restore_counts.json`、`pg_hba.conf.orig`）。
-- PostgreSQL、Redis、Java(8089)、Agent(8001)、前端(5175) 当前已启动并通过健康检查（memory/knowledge 均 true）；可用 `stop-all.ps1` 停止。
+- PostgreSQL、Redis、Java(8089)、Agent(8001)、前端(5175) 当前已启动并通过健康检查（memory/knowledge 均 true）；知识向量 3,465 行已重建，重建日志 `.asterway-private/local-runtime/reindex-v22.log`；可用 `stop-all.ps1` 停止。
 
 ## 阻塞清单
 
 | 项 | 原因 | 解锁条件 |
 | --- | --- | --- |
-| R03 向量重建 | 新向量表为空（0 行）；重建 3,465 个片段需调用真实 embedding 接口并可能产生费用 | 用户确认费用与重建范围后执行 `reindex_embeddings.py` |
 | D01/D02/X02 | 数据量过小、无 `pg_stat_statements`、无隔离数据集 | 提供隔离库与可生成数据集的权限 |
 | M01 双厂商 | 缺第二家真实密钥与费用预算 | 提供密钥与冒烟预算 |
 | A03 远程 CI | 分支未推送 | 授权推送并观察一次运行 |
